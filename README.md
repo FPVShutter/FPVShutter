@@ -335,8 +335,8 @@ from the **Saved cameras** card in the same tab.
   use the [Web Serial Configurator](#web-serial-configurator) over USB or
   Betaflight passthrough.
 
-- **Bluetooth power** (Controls tab): Low (~-9 dBm) / Medium (~0 dBm) / High
-  (~+9 dBm, default). Lower it if your ELRS receiver loses range with this
+- **Bluetooth power** (Controls tab): Low (~-9 dBm) / Medium (\~0 dBm) / High
+  (\~+9 dBm, default). Lower it if your ELRS receiver loses range with this
   board mounted close to it. It applies immediately, with no reconnect.
 
 Done - go fly.
