@@ -133,7 +133,8 @@ struct SavedCamera {
 
 struct ShutterSettings {
     CameraType camera;               // Active camera backend
-    uint8_t    auxChannelIndex;      // RC channel used as record switch (0-based)
+    uint8_t    auxChannelIndex;      // RC channel used as record switch (0-based MSP_RC
+                                     // index, AUX only: 4 = AUX1/CH5 .. 15 = AUX12/CH16)
     uint16_t   rcThresholdUs;        // µs above which the switch is ON
     uint16_t   debounceMs;           // Switch debounce time
     bool       recordOnArm;          // Trigger mode: true = arm state (RC switch ignored), false = RC switch

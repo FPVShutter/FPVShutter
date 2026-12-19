@@ -14,7 +14,7 @@
 #include <Arduino.h>
 
 // Firmware version string (shown in UI and OTA status endpoint)
-#define FIRMWARE_VERSION "v2.4.2"
+#define FIRMWARE_VERSION "v2.5"
 
 // ──────────────────────────────────────────────────────────────────────────────
 // UART / MSP Configuration
@@ -70,6 +70,12 @@
 // Zero-based index of the RC channel used as the "Record" switch.
 // In Betaflight, AUX1 = channel 5 (index 4), AUX4 = channel 8 (index 7), etc.
 #define DEFAULT_AUX_CHANNEL_INDEX 4     // AUX1 (CH5) — change to match your setup
+
+// Valid range for the record / Wi-Fi switch channels. These are raw indices
+// into the MSP_RC payload, which Betaflight sends as Roll, Pitch, Yaw,
+// Throttle, AUX1, AUX2, ... — so 0-3 are the sticks and are never accepted.
+#define RC_AUX_FIRST_INDEX        4     // AUX1 (CH5)
+#define RC_AUX_LAST_INDEX         15    // AUX12 (CH16)
 
 // Threshold (µs) above which the switch is considered ON (record).
 #define DEFAULT_RC_THRESHOLD_US   1800

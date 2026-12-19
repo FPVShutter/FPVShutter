@@ -165,8 +165,8 @@
       Switch channel is ignored while Record on arm is on. Recording follows the FC arm state.
     </p>
     <div id="switchFields">
-      <label>AUX channel index (0-15 = CH5-CH20)
-        <input type="number" id="auxChannel" min="0" max="15" step="1">
+      <label>Switch channel
+        <select id="auxChannel"></select>
       </label>
       <label>ON threshold (us)
         <input type="number" id="threshold" min="1200" max="1800" step="1">
@@ -239,8 +239,8 @@
     <label>Password (blank = open network, else 8-64 chars)
       <input type="text" id="apPass" maxlength="64">
     </label>
-    <label>Wi-Fi radio switch channel (-1 = disabled, 0-15 = CH5-CH20)
-      <input type="number" id="wifiSwitch" min="-1" max="15" step="1">
+    <label>Wi-Fi radio switch channel
+      <select id="wifiSwitch"></select>
     </label>
     <label class="switch-label"><input type="checkbox" id="scanAll"> Show all nearby BLE devices when scanning</label>
     <button id="btnSaveWifi" class="btn">Save Wi-Fi settings</button>

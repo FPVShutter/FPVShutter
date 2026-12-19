@@ -502,10 +502,10 @@ a stale MSP session that never switched over.
 
 > **`serialpassthrough` argument syntax varies by Betaflight version** —
 > confirmed against real hardware, not just docs:
-> - **pre-25.12:** a zero-based numeric port id, e.g. `serialpassthrough 2
+> - **25.12 and below:** a zero-based numeric port id, e.g. `serialpassthrough 2
 >   115200` for UART3. The `serial` command's own listing was numeric-only
 >   too.
-> - **25.12+:** `serial` now names each port (`serial UART4 1 115200 …`)
+> - **26.06:** `serial` now names each port (`serial UART4 1 115200 …`)
 >   and `serialpassthrough` takes that same name directly —
 >   `serialpassthrough UART4 115200`. A bare numeric id now fails with
 >   `Invalid port1`.

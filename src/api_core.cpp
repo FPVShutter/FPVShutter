@@ -248,7 +248,10 @@ bool apiApplySettings(const String &body, bool &apNeedsRestart, bool &apShouldSt
 
     if (jsonHas(body, "auxChannel")) {
         long ch = jsonGetNum(body, "auxChannel");
-        if (ch < 0 || ch > 15) { if (errBuf) strlcpy(errBuf, "channel out of range", errBufLen); return false; }
+        if (ch < RC_AUX_FIRST_INDEX || ch > RC_AUX_LAST_INDEX) {
+            if (errBuf) strlcpy(errBuf, "record switch must be an AUX channel (4-15 = AUX1-AUX12)", errBufLen);
+            return false;
+        }
         cfg.auxChannelIndex = (uint8_t)ch;
     }
     if (jsonHas(body, "threshold")) {
@@ -277,10 +280,10 @@ bool apiApplySettings(const String &body, bool &apNeedsRestart, bool &apShouldSt
 
     if (jsonHas(body, "wifiSwitch")) {
         long ch = jsonGetNum(body, "wifiSwitch");
-        if ((ch >= 0 && ch <= 15) || ch == -1) {
+        if ((ch >= RC_AUX_FIRST_INDEX && ch <= RC_AUX_LAST_INDEX) || ch == -1) {
             cfg.wifiSwitchCh = (ch == -1) ? 255 : (uint8_t)ch;
         } else {
-            if (errBuf) strlcpy(errBuf, "wifi switch channel out of range", errBufLen);
+            if (errBuf) strlcpy(errBuf, "wifi switch must be an AUX channel (4-15) or -1", errBufLen);
             return false;
         }
     }

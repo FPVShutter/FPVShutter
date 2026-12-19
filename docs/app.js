@@ -546,7 +546,7 @@ function renderStatus(st) {
   }
   $("stDesired").textContent = st.rec?.desired ? "ON" : "off";
   $("stRcValue").textContent = st.rec
-    ? `${st.rec.rcValue} us (ch ${st.rec.auxCh})${st.rec.roa ? " · ignored, arm mode" : ""}`
+    ? `${st.rec.rcValue} us (${chName(st.rec.auxCh)})${st.rec.roa ? " · ignored, arm mode" : ""}`
     : "—";
   $("stFc").textContent = st.fc?.alive
     ? `${st.fc.armed ? "ARMED" : "disarmed"} · ${(st.fc.vbat10 / 10).toFixed(1)}V · ${st.fc.board || ""}`
@@ -948,7 +948,22 @@ async function runControlAction(ctrl, fn) {
   }
 }
 
+// Switch channels are raw MSP_RC indices, which Betaflight sends as Roll,
+// Pitch, Yaw, Throttle, AUX1... so only 4..15 (AUX1-AUX12 = CH5-CH16) are
+// offered; the firmware rejects 0-3 (the sticks).
+const chName = (i) => (i >= 4 ? `AUX${i - 3} / CH${i + 1}` : `CH${i + 1} (stick!)`);
+function buildChannelSelects() {
+  const aux = $("auxChannel"), wifi = $("wifiSwitch");
+  if (aux.options.length) return;
+  wifi.add(new Option("Not assigned", "-1"));
+  for (let i = 4; i <= 15; i++) {
+    aux.add(new Option(chName(i), String(i)));
+    wifi.add(new Option(chName(i), String(i)));
+  }
+}
+
 function wireStaticActions() {
+  buildChannelSelects();
   $("btnConnect").addEventListener("click", connect);
   $("btnConnectPassthrough").addEventListener("click", (e) => runAction(e.target, connectViaFcPassthrough));
   $("btnDisconnect").addEventListener("click", disconnect);

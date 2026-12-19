@@ -86,14 +86,18 @@ void settingsLoad() {
     }
 
     // Sanity clamps
-    if (_s.auxChannelIndex > 15)            _s.auxChannelIndex = 15;
+    // Stick channels (0-3) were selectable in older builds (the USB console
+    // mislabelled index 0 as CH5), so a stored stick index is reset to AUX1.
+    if (_s.auxChannelIndex < RC_AUX_FIRST_INDEX) _s.auxChannelIndex = DEFAULT_AUX_CHANNEL_INDEX;
+    if (_s.auxChannelIndex > RC_AUX_LAST_INDEX)  _s.auxChannelIndex = RC_AUX_LAST_INDEX;
     if (_s.rcThresholdUs < 1200)            _s.rcThresholdUs = 1200;
     if (_s.rcThresholdUs > 1800)            _s.rcThresholdUs = 1800;
     if (_s.debounceMs < 50)                 _s.debounceMs = 50;
     if (_s.debounceMs > 1000)               _s.debounceMs = 1000;
     if (_s.stopOnDisarmDelayMs > 15000)     _s.stopOnDisarmDelayMs = 15000;
-    if (_s.wifiSwitchCh > 15 && _s.wifiSwitchCh != 255)
-                                            _s.wifiSwitchCh = 255;
+    if (_s.wifiSwitchCh != 255 &&
+        (_s.wifiSwitchCh < RC_AUX_FIRST_INDEX || _s.wifiSwitchCh > RC_AUX_LAST_INDEX))
+                                            _s.wifiSwitchCh = 255;   // unassign
     if (_s.blePower > BLE_POWER_HIGH)       _s.blePower = BLE_POWER_HIGH;
 
     _prefs.end();
