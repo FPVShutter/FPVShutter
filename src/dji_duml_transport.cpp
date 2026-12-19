@@ -7,6 +7,7 @@
 
 #include "dji_duml_transport.h"
 #include "cam_registry.h"
+#include "camera_manager.h"         // camBleClient()
 #include "scan_results.h"
 #include "dji_rsdk_protocol.h"   // shared resolution / fps enums (see 02/19)
 
@@ -277,75 +278,157 @@ bool dumlHandlePairingFrame(DjiDumlSession &s, const DumlFrameHeader &hdr,
 // ──────────────────────────────────────────────────────────────────────────────
 // Scan
 // ──────────────────────────────────────────────────────────────────────────────
-static void dumlScanCompleteCb(NimBLEScanResults results) {
-    DBG("DUML: Scan window complete (%d devices)", results.getCount());
+// NimBLE 2.x: the scan-complete function pointer passed to start() is gone;
+// onScanEnd on the callbacks object replaces it. It only fires when the
+// window runs out (or the stack ends the scan), NOT when we call stop()
+// ourselves — dumlStopScan() covers that case.
+void DumlScanCallbacks::onScanEnd(const NimBLEScanResults &results, int reason) {
+    DBG("DUML: Scan window complete (reason %d)", reason);
     scanResultsMarkComplete();
     scanResultsUpdateSavedStatus();
 }
 
-void dumlStartScan(DjiDumlSession &s, NimBLEAdvertisedDeviceCallbacks *scanCallbacks) {
+void dumlStopScan() {
+    NimBLEScan *pScan = NimBLEDevice::getScan();
+    if (pScan && pScan->isScanning()) {
+        pScan->stop();
+        scanResultsMarkComplete();
+        scanResultsUpdateSavedStatus();
+    }
+}
+
+void dumlStartScan(DjiDumlSession &s, NimBLEScanCallbacks *scanCallbacks) {
     if (s.bleState == BLE_SCANNING) return;
+
+    // Open the collection gate so scanResultsAdd() accepts entries from the
+    // NimBLE callback. Without this the gate stays closed and the
+    // callback's results are dropped. (Opened straight away even when the
+    // scan itself is deferred below, so the UI shows a scan in progress.)
+    scanResultsStart();
+    camRegistryClearDiscovered();  // New scan: wipe in-RAM discovered list
+
+    if (s.bleState == BLE_CONNECTING) {
+        // ble_gap_disc() refuses to start (BLE_HS_EBUSY) while a connection
+        // is being initiated, e.g. a background reconnect to a camera that's
+        // switched off. Cancel that attempt; dumlUpdate() starts this scan as
+        // soon as it has resolved to BLE_DISCONNECTED.
+        DBG("DUML: Scan requested during a connect attempt - cancelling it first");
+        if (s.pClient) {
+            if (s.pClient->isConnected()) s.pClient->disconnect();
+            else                          s.pClient->cancelConnect();
+        }
+        s.scanPending          = true;
+        s.pendingScanCallbacks = scanCallbacks;
+        return;
+    }
+
     DBG("DUML: Starting 5s scan (40%% duty cycle)...");
     s.bleState  = BLE_SCANNING;
     s.doConnect = false;
 
-    // Open the collection gate so scanResultsAdd() accepts entries from the
-    // NimBLE callback. Without this the gate stays closed and the
-    // callback's results are dropped.
-    scanResultsStart();
-    camRegistryClearDiscovered();  // New scan: wipe in-RAM discovered list
-
     NimBLEScan *pScan = NimBLEDevice::getScan();
-    pScan->setAdvertisedDeviceCallbacks(scanCallbacks, false);
+    pScan->setScanCallbacks(scanCallbacks, false);
     pScan->setActiveScan(true);
     // 40ms window in 100ms interval = 40% radio duty cycle, leaving 60%
     // airtime for the Wi-Fi SoftAP to keep beaconing.
     pScan->setInterval(100);
     pScan->setWindow(40);
     pScan->setMaxResults(0);
-    // ONE-SHOT 5s window. Must pass dumlScanCompleteCb explicitly — see the
-    // original dji_camera.cpp's comment on the blocking-overload footgun
-    // this avoids (start(duration, is_continue) freezes loop() and never
-    // fires the completion callback, wedging scanResults' _scanning flag).
-    pScan->start(5, dumlScanCompleteCb, false);
+    // ONE-SHOT 5s window (milliseconds in NimBLE 2.x). start() is always
+    // non-blocking in 2.x — the old blocking overload became getResults().
+    // Completion is reported through DumlScanCallbacks::onScanEnd.
+    if (!pScan->start(5000, false)) {
+        // Close the window ourselves (onScanEnd won't fire for a scan that
+        // never started) so later Scan requests aren't refused as "already
+        // scanning".
+        DBG("DUML: Scan could not start - try again");
+        scanResultsMarkComplete();
+        s.bleState = BLE_DISCONNECTED;
+        s.lastReconnectAttempt = millis();
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Connection lifecycle
 // ──────────────────────────────────────────────────────────────────────────────
-bool dumlConnectToCamera(DjiDumlSession &s, CameraTelemetry &telemetry,
-                          const char *modelName,
-                          NimBLEClientCallbacks *clientCallbacks,
-                          DumlNotifyCallback notifyCallback) {
+// Connects are asynchronous (NimBLE 2.x asyncConnect): dumlStartConnect()
+// only asks the stack to start connecting and returns straight away, so an
+// unreachable camera no longer freezes loop() for BLE_CONNECT_TIMEOUT_MS.
+// The client callbacks report the outcome through the flags below, and
+// dumlUpdate()'s BLE_CONNECTING case finishes the job (dumlFinishConnect).
+bool dumlStartConnect(DjiDumlSession &s, NimBLEClientCallbacks *clientCallbacks) {
     if (!s.hasTargetAddress) return false;
-    DBG("DUML: Connecting to target %s...", s.targetAddress.toString().c_str());
-    s.bleState = BLE_CONNECTING;
+    DBG("DUML: Connecting to target %s (async)...", s.targetAddress.toString().c_str());
     s.resetError();
 
+    // One shared client for every backend (see camBleClient()), re-bound to
+    // this backend's callbacks for this attempt.
+    s.pClient = camBleClient(clientCallbacks);
     if (!s.pClient) {
-        s.pClient = NimBLEDevice::createClient();
-        s.pClient->setClientCallbacks(clientCallbacks, false);
-        s.pClient->setConnectTimeout(BLE_CONNECT_TIMEOUT_MS / 1000);
-    }
-
-    if (!s.pClient->connect(s.targetAddress)) {
-        DBG("DUML: Connection failed!");
         s.bleState = BLE_DISCONNECTED;
-        s.setError("connect failed");
+        s.setError("BLE client unavailable");
         return false;
     }
 
+    // Set state BEFORE connect(): the callbacks can fire on the host task
+    // before connect() even returns.
+    s.mtuDone           = false;
+    s.linkUpMs          = 0;
+    s.connectFailReason = 0;
+    s.connectEvent      = DUML_CONN_PENDING;
+    s.connectStartMs    = millis();
+    s.bleState          = BLE_CONNECTING;
+
+    if (!s.pClient->connect(s.targetAddress, true /*deleteAttributes*/,
+                            true /*asyncConnect*/, true /*exchangeMTU*/)) {
+        DBG("DUML: Could not start connection (rc=%d)", s.pClient->getLastError());
+        s.connectEvent = DUML_CONN_NONE;
+        s.bleState     = BLE_DISCONNECTED;
+        s.setError("connect failed");
+        return false;
+    }
+    return true;
+}
+
+void dumlOnConnect(DjiDumlSession &s) {
+    s.linkUpMs     = millis();
+    s.connectEvent = DUML_CONN_UP;
+}
+
+void dumlOnMtuChange(DjiDumlSession &s) {
+    s.mtuDone = true;
+}
+
+bool dumlOnConnectFail(DjiDumlSession &s, int reason) {
+    if (s.bleState != BLE_CONNECTING) return false;  // link was already handed over
+    s.connectFailReason = reason;
+    s.connectEvent      = DUML_CONN_FAILED;
+    return true;
+}
+
+static void dumlConnectFailed(DjiDumlSession &s, const char *why, int reason) {
+    DBG("DUML: Connection failed (%s, reason %d)", why, reason);
+    s.connectEvent = DUML_CONN_NONE;
+    s.bleState     = BLE_DISCONNECTED;
+    s.setError("connect failed");
+}
+
+// Runs from loop() once the link is up: GATT discovery + subscriptions +
+// first handshake step. Discovery still waits on the camera, but only for a
+// few hundred ms on a live link (and it fails fast if the link drops), not
+// the full connect timeout of an unreachable camera.
+static bool dumlFinishConnect(DjiDumlSession &s, CameraTelemetry &telemetry,
+                              const char *modelName,
+                              DumlNotifyCallback notifyCallback) {
     DBG("DUML: Connected! Discovering GATT services%s...",
         s.fullServiceDiscovery ? " (full discovery)" : "");
     if (s.fullServiceDiscovery) {
         // Fills the client's service cache, so getService() below is a
         // lookup in that cache with no further request to the camera.
-        std::vector<NimBLERemoteService *> *svcs = s.pClient->getServices(true);
-        DBG("DUML: %u services found", svcs ? (unsigned)svcs->size() : 0u);
-        if (svcs) {
-            for (NimBLERemoteService *sv : *svcs) {
-                DBG("DUML:   service %s", sv->getUUID().toString().c_str());
-            }
+        const std::vector<NimBLERemoteService *> &svcs = s.pClient->getServices(true);
+        DBG("DUML: %u services found", (unsigned)svcs.size());
+        for (NimBLERemoteService *sv : svcs) {
+            DBG("DUML:   service %s", sv->getUUID().toString().c_str());
         }
     }
     NimBLERemoteService *pService = s.pClient->getService(DJI_DUML_SERVICE_UUID);
@@ -404,11 +487,17 @@ void dumlUpdate(DjiDumlSession &s, CameraTelemetry &telemetry, CameraType camTyp
 
     switch (s.bleState) {
         case BLE_DISCONNECTED:
+            // A Scan that was waiting for a connect attempt to be cancelled.
+            if (s.scanPending) {
+                s.scanPending = false;
+                dumlStartScan(s, s.pendingScanCallbacks);
+                break;
+            }
             // A pending direct-connect (Web UI "Use" / camKick) must be
             // honoured immediately — don't wait out the reconnect interval,
             // and never let this be skipped by the bench-session guard.
             if (s.doConnect) {
-                dumlConnectToCamera(s, telemetry, modelName, clientCallbacks, notifyCallback);
+                dumlStartConnect(s, clientCallbacks);
                 s.doConnect = false;
                 break;
             }
@@ -417,28 +506,55 @@ void dumlUpdate(DjiDumlSession &s, CameraTelemetry &telemetry, CameraType camTyp
             // BLE_RECONNECT_INTERVAL_MS — saves the single 2.4GHz radio
             // from time-sharing BLE scanning with the SoftAP's beaconing.
             //
-            // Skipped entirely while a Web-Serial bench session is active
-            // over the FC-UART passthrough: this connect attempt blocks for
-            // up to BLE_CONNECT_TIMEOUT_MS if the camera is unreachable,
-            // which would outlast FC_UART_BENCH_IDLE_MS and corrupt the
-            // bench console's Serial1 JSON framing — the same failure class
-            // already fixed for this exact scenario.
+            // The attempt is asynchronous, so an unreachable camera no
+            // longer stalls loop() (that used to need a guard here for
+            // Web-Serial bench sessions over the FC-UART passthrough).
             if (!skipAutoReconnect) {
                 char mac[18];
                 if (camRegistryActiveMac(camType, mac, sizeof(mac)) &&
                     (now - s.lastReconnectAttempt) >= BLE_RECONNECT_INTERVAL_MS) {
                     s.lastReconnectAttempt = now;
-                    s.targetAddress = NimBLEAddress(mac);
+                    s.targetAddress = NimBLEAddress(std::string(mac), BLE_ADDR_PUBLIC);
                     s.hasTargetAddress = true;
                     DBG("DUML: direct reconnect to %s (no scan)", mac);
-                    dumlConnectToCamera(s, telemetry, modelName, clientCallbacks, notifyCallback);
+                    dumlStartConnect(s, clientCallbacks);
                 }
             }
             break;
 
+        case BLE_CONNECTING: {
+            const uint8_t ev = s.connectEvent;
+            if (ev == DUML_CONN_FAILED) {
+                dumlConnectFailed(s, "camera unreachable or refused", s.connectFailReason);
+                break;
+            }
+            if (ev == DUML_CONN_UP) {
+                if (!s.pClient || !s.pClient->isConnected()) {
+                    dumlConnectFailed(s, "link dropped before discovery", 0);
+                    break;
+                }
+                // Let the MTU exchange finish first (the old blocking
+                // connect() waited for it too), but don't wait forever if the
+                // camera never answers it.
+                const uint32_t upMs = s.linkUpMs;
+                if (!s.mtuDone && (int32_t)(now - upMs) < (int32_t)BLE_MTU_WAIT_MS) break;
+                s.connectEvent = DUML_CONN_NONE;
+                dumlFinishConnect(s, telemetry, modelName, notifyCallback);
+                break;
+            }
+            // Still pending. The controller normally reports a timeout by
+            // itself after BLE_CONNECT_TIMEOUT_MS; this is a backstop in case
+            // it never does (NimBLE's own blocking connect has the same one).
+            if (now - s.connectStartMs >= BLE_CONNECT_TIMEOUT_MS + BLE_CONNECT_WATCHDOG_MS) {
+                if (s.pClient) s.pClient->cancelConnect();
+                dumlConnectFailed(s, "no result from BLE stack, cancelled", 0);
+            }
+            break;
+        }
+
         case BLE_SCANNING:
             if (s.doConnect) {
-                dumlConnectToCamera(s, telemetry, modelName, clientCallbacks, notifyCallback);
+                dumlStartConnect(s, clientCallbacks);
                 s.doConnect = false;
                 break;
             }
@@ -532,10 +648,18 @@ void dumlUpdate(DjiDumlSession &s, CameraTelemetry &telemetry, CameraType camTyp
 
 void dumlTargetMac(DjiDumlSession &s, const char *mac, const char *logPrefix) {
     if (!mac || !*mac) return;
-    NimBLEScan *pScan = NimBLEDevice::getScan();
-    if (pScan && pScan->isScanning()) pScan->stop();
-    if (s.pClient && s.pClient->isConnected()) s.pClient->disconnect();
-    s.targetAddress    = NimBLEAddress(mac);
+    dumlStopScan();
+    if (s.pClient) {
+        if (s.pClient->isConnected()) {
+            s.pClient->disconnect();
+        } else if (s.bleState == BLE_CONNECTING) {
+            // An attempt to the previous target is still in flight: cancel it.
+            // onConnectFail moves us to BLE_DISCONNECTED and the doConnect
+            // below is picked up on the next tick.
+            s.pClient->cancelConnect();
+        }
+    }
+    s.targetAddress    = NimBLEAddress(std::string(mac), BLE_ADDR_PUBLIC);
     s.hasTargetAddress = true;
     s.doConnect        = true;
     DBG("%s: targeting %s (direct connect)", logPrefix, mac);

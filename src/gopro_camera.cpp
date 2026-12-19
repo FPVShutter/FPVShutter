@@ -31,6 +31,7 @@
 
 #include "gopro_camera.h"
 #include "cam_registry.h"
+#include "camera_manager.h"   // camBleClient()
 #include "scan_results.h"
 #include "settings.h"
 #include "serial_config.h"
@@ -82,6 +83,19 @@ static uint32_t _recStartMs           = 0;
 // /api/status → UI toast. Empty string = no error.
 static char _lastError[48] = "";
 
+// Async connect bookkeeping (NimBLE 2.x asyncConnect) — same scheme as the
+// DJI transport's DjiDumlSession::connectEvent. Written by the client
+// callbacks on the NimBLE host task, read by gpUpdate() in loop().
+enum : uint8_t { GP_CONN_NONE, GP_CONN_PENDING, GP_CONN_UP, GP_CONN_FAILED };
+static volatile uint8_t  _connectEvent      = GP_CONN_NONE;
+static volatile int      _connectFailReason = 0;
+static volatile bool     _mtuDone           = false;
+static volatile uint32_t _linkUpMs          = 0;
+static uint32_t          _connectStartMs    = 0;
+// A user Scan that arrived mid-connect: started once the attempt resolves
+// (the controller can't scan while it's initiating a connection).
+static bool              _scanPending       = false;
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Forward declarations
 // Note: gpStartScan() is declared in gopro_camera.h (non-static) so it can
@@ -89,11 +103,13 @@ static char _lastError[48] = "";
 // ──────────────────────────────────────────────────────────────────────────────
 
 void              gpStartScan();
-static bool    connectToCamera();
+static bool    startConnect();
+static bool    finishConnect();
+static void    stopScan();
 static void notifyCallback(NimBLERemoteCharacteristic *pChar, uint8_t *pData,
                            size_t length, bool isNotify);
 static void parseQueryResponse(const uint8_t *data, size_t len);
-static bool isGoProDevice(NimBLEAdvertisedDevice *device);
+static bool isGoProDevice(const NimBLEAdvertisedDevice *device);
 static void sendKeepAlive();
 static void sendRegisterStatusUpdates();
 static void sendStatusQuery();
@@ -103,10 +119,28 @@ static void sendStatusQuery();
 // ──────────────────────────────────────────────────────────────────────────────
 
 class GpClientCallbacks : public NimBLEClientCallbacks {
+    // Async connect: onConnect fires when the link comes up, before GATT
+    // discovery — gpUpdate() finishes the connect in loop().
     void onConnect(NimBLEClient *pClient) override {
         DBG("GP: Connected to camera");
+        _linkUpMs     = millis();
+        _connectEvent = GP_CONN_UP;
     }
-    void onDisconnect(NimBLEClient *pClient) {
+    void onMTUChange(NimBLEClient *pClient, uint16_t mtu) override {
+        _mtuDone = true;
+    }
+    void onConnectFail(NimBLEClient *pClient, int reason) override {
+        if (_bleState == BLE_CONNECTING) {
+            _connectFailReason = reason;
+            _connectEvent      = GP_CONN_FAILED;
+        } else {
+            // Link died within its first few connection events after we'd
+            // already finished connecting: NimBLE reports that here rather
+            // than in onDisconnect, so clean up the same way.
+            onDisconnect(pClient, reason);
+        }
+    }
+    void onDisconnect(NimBLEClient *pClient, int reason) override {
         DBG("GP: Disconnected from camera");
         _bleState = BLE_DISCONNECTED;
         _pCommandChar = nullptr;
@@ -132,8 +166,16 @@ static GpClientCallbacks _clientCallbacks;
 //     end of the full-expression and the .c_str() pointer would dangle.
 //   • Only lightweight RAM pushes to lock-free pending slots.
 // ──────────────────────────────────────────────────────────────────────────────
-class GpScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
-    void onResult(NimBLEAdvertisedDevice *advertisedDevice) override {
+class GpScanCallbacks : public NimBLEScanCallbacks {
+    // NimBLE 2.x replacement for the old scan-complete function pointer.
+    // Only fires when the window runs out, not on our own stop() calls —
+    // stopScan() below covers those.
+    void onScanEnd(const NimBLEScanResults &results, int reason) override {
+        DBG("GP: Scan window complete (reason %d)", reason);
+        scanResultsMarkComplete();
+        scanResultsUpdateSavedStatus();
+    }
+    void onResult(const NimBLEAdvertisedDevice *advertisedDevice) override {
         // Check if device matches our filter OR if "Show All" mode is enabled.
         bool isMatched = isGoProDevice(advertisedDevice);
         if (!isMatched && scanResultsIsShowAll()) {
@@ -165,7 +207,7 @@ class GpScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
 
         // Auto-connect check: read-only scan of the saved list.
         if (camRegistryMayAutoConnect(CAMERA_GOPRO, macStr.c_str())) {
-            NimBLEDevice::getScan()->stop();
+            stopScan();
             _targetAddress    = advertisedDevice->getAddress();
             _hasTargetAddress = true;
             _doConnect        = true;
@@ -183,7 +225,7 @@ static GpScanCallbacks _scanCallbacks;
 
 static NimBLEUUID GOPRO_ADV_SERVICE((uint16_t)0xFEA6);
 
-static bool isGoProDevice(NimBLEAdvertisedDevice *device) {
+static bool isGoProDevice(const NimBLEAdvertisedDevice *device) {
     // "Show all nearby devices" — accept any advertiser with a valid address.
     if (settingsGet().scanAll) {
         std::string addr = device->getAddress().toString();
@@ -208,29 +250,48 @@ static bool isGoProDevice(NimBLEAdvertisedDevice *device) {
 // Scan management
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// No-op completion handler — required so NimBLE uses the *non-blocking*
-/// scan API (the two-argument overload blocks the main loop forever when
-/// duration == 0).
-static void scanCompleteCb(NimBLEScanResults results) {
-    DBG("GP: Scan window complete (%d devices)", results.getCount());
-    scanResultsMarkComplete();
-    scanResultsUpdateSavedStatus();
+/// Stop a discovery scan we started and mark the window complete. NimBLE 2.x
+/// doesn't fire onScanEnd for app-initiated stop() calls, so without this
+/// scanResults' _scanning flag would stay stuck true and every later Scan
+/// request would be rejected as "already scanning".
+static void stopScan() {
+    NimBLEScan *pScan = NimBLEDevice::getScan();
+    if (pScan && pScan->isScanning()) {
+        pScan->stop();
+        scanResultsMarkComplete();
+        scanResultsUpdateSavedStatus();
+    }
 }
 
 void gpStartScan() {
     if (_bleState == BLE_SCANNING) return;
+
+    // Open the collection gate so scanResultsAdd() accepts entries from
+    // the NimBLE callback.  Without this the gate stays closed and the
+    // callback's results are dropped.  (Opened straight away even when the
+    // scan itself is deferred below, so the UI shows a scan in progress.)
+    scanResultsStart();
+    camRegistryClearDiscovered();   // New scan: wipe in-RAM discovered list
+
+    if (_bleState == BLE_CONNECTING) {
+        // ble_gap_disc() refuses to start (BLE_HS_EBUSY) while a connection
+        // is being initiated. Cancel the attempt; gpUpdate() starts this scan
+        // once it has resolved to BLE_DISCONNECTED.
+        DBG("GP: Scan requested during a connect attempt - cancelling it first");
+        if (_pClient) {
+            if (_pClient->isConnected()) _pClient->disconnect();
+            else                         _pClient->cancelConnect();
+        }
+        _scanPending = true;
+        return;
+    }
+
     DBG("GP: Starting 5s scan (40%% duty cycle)...");
     _bleState  = BLE_SCANNING;
     _doConnect = false;
 
-    // Open the collection gate so scanResultsAdd() accepts entries from
-    // the NimBLE callback.  Without this the gate stays closed and the
-    // callback's results are dropped.
-    scanResultsStart();
-    camRegistryClearDiscovered();   // New scan: wipe in-RAM discovered list
-
     NimBLEScan *pScan = NimBLEDevice::getScan();
-    pScan->setAdvertisedDeviceCallbacks(&_scanCallbacks, false);
+    pScan->setScanCallbacks(&_scanCallbacks, false);
     pScan->setActiveScan(true);
     // ── CRITICAL: 40ms window in 100ms interval = 40% radio duty cycle.
     //    Leaves 60% airtime for the Wi-Fi SoftAP to keep beaconing.
@@ -242,40 +303,72 @@ void gpStartScan() {
     // When the window closes, gpUpdate() transitions to BLE_DISCONNECTED
     // — the firmware NEVER auto-restarts the scan.
     //
-    // MUST pass scanCompleteCb explicitly: `start(5, false)` binds to the
-    // BLOCKING overload (start(duration, is_continue)) which freezes loop()
-    // for the full window and never invokes the completion callback —
-    // leaving scanResults' _scanning flag stuck true, so every later Scan
-    // request is rejected as "already scanning" and no BLE scan ever runs
-    // again until reboot.  The 3-arg overload is non-blocking and fires
-    // scanCompleteCb at window end, which resets the flag via
-    // scanResultsMarkComplete().
-    pScan->start(5, scanCompleteCb, false);
+    // NimBLE 2.x: duration is in milliseconds and start() is always
+    // non-blocking (the old blocking overload became getResults()).
+    // Completion arrives via GpScanCallbacks::onScanEnd, which resets
+    // scanResults' _scanning flag via scanResultsMarkComplete().
+    if (!pScan->start(5000, false)) {
+        // onScanEnd won't fire for a scan that never started: close the
+        // window ourselves so later Scan requests aren't refused.
+        DBG("GP: Scan could not start - try again");
+        scanResultsMarkComplete();
+        _bleState = BLE_DISCONNECTED;
+        _lastReconnectAttempt = millis();
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Connection & GATT discovery
 // ──────────────────────────────────────────────────────────────────────────────
 
-static bool connectToCamera() {
+// Asynchronous (NimBLE 2.x asyncConnect): asks the stack to start connecting
+// and returns at once, so an unreachable camera no longer freezes loop() for
+// BLE_CONNECT_TIMEOUT_MS. gpUpdate()'s BLE_CONNECTING case calls
+// finishConnect() once the callbacks report the link is up.
+static bool startConnect() {
     if (!_hasTargetAddress) return false;
-    DBG("GP: Connecting to %s...", _targetAddress.toString().c_str());
-    _bleState = BLE_CONNECTING;
+    DBG("GP: Connecting to %s (async)...", _targetAddress.toString().c_str());
     _lastError[0] = '\0';   // clear on new attempt
 
+    // One shared client for every backend (see camBleClient()), re-bound to
+    // the GoPro callbacks for this attempt.
+    _pClient = camBleClient(&_clientCallbacks);
     if (!_pClient) {
-        _pClient = NimBLEDevice::createClient();
-        _pClient->setClientCallbacks(&_clientCallbacks, false);
-        _pClient->setConnectTimeout(BLE_CONNECT_TIMEOUT_MS / 1000);
-    }
-
-    if (!_pClient->connect(_targetAddress)) {
-        DBG("GP: Connection failed!");
         _bleState = BLE_DISCONNECTED;
-        strlcpy(_lastError, "connect failed", sizeof(_lastError));
+        strlcpy(_lastError, "BLE client unavailable", sizeof(_lastError));
         return false;
     }
 
+    // Set state BEFORE connect(): callbacks can fire before it returns.
+    _mtuDone           = false;
+    _linkUpMs          = 0;
+    _connectFailReason = 0;
+    _connectEvent      = GP_CONN_PENDING;
+    _connectStartMs    = millis();
+    _bleState          = BLE_CONNECTING;
+
+    if (!_pClient->connect(_targetAddress, true /*deleteAttributes*/,
+                           true /*asyncConnect*/, true /*exchangeMTU*/)) {
+        DBG("GP: Could not start connection (rc=%d)", _pClient->getLastError());
+        _connectEvent = GP_CONN_NONE;
+        _bleState     = BLE_DISCONNECTED;
+        strlcpy(_lastError, "connect failed", sizeof(_lastError));
+        return false;
+    }
+    return true;
+}
+
+static void connectFailed(const char *why, int reason) {
+    DBG("GP: Connection failed (%s, reason %d)", why, reason);
+    _connectEvent = GP_CONN_NONE;
+    _bleState     = BLE_DISCONNECTED;
+    strlcpy(_lastError, "connect failed", sizeof(_lastError));
+}
+
+// Runs from loop() once the link is up: GATT discovery, subscriptions and
+// LE pairing. Same steps the old blocking connectToCamera() did after its
+// connect() returned.
+static bool finishConnect() {
     DBG("GP: Discovering GATT services...");
     NimBLERemoteService *pService = _pClient->getService(GP_SERVICE_UUID);
     if (!pService) {
@@ -315,7 +408,10 @@ static bool connectToCamera() {
 
     // Initiate LE pairing/bonding after discovery & subscriptions are done
     // (camera shows the approval prompt on first run; bonds make later
-    // connections silent).
+    // connections silent). Deliberately still the BLOCKING form, exactly as
+    // under NimBLE 1.x — NimBLE 2.x offers secureConnection(true) but that
+    // changes when the first writes go out relative to encryption, and it
+    // hasn't been tested on a GoPro yet.
     _pClient->secureConnection();
 
     // Considered connected once GATT is up; pairing approval happens async.
@@ -485,6 +581,8 @@ void gpInit() {
     _bleState = BLE_DISCONNECTED;
     _telemetry = CameraTelemetry();
     _registeredStatuses = false;
+    _scanPending  = false;
+    _connectEvent = GP_CONN_NONE;
 }
 
 void gpUpdate() {
@@ -492,10 +590,16 @@ void gpUpdate() {
 
     switch (_bleState) {
         case BLE_DISCONNECTED:
+            // A Scan that was waiting for a connect attempt to be cancelled.
+            if (_scanPending) {
+                _scanPending = false;
+                gpStartScan();
+                break;
+            }
             // Honour pending direct-connect (Web UI "Use" / camKick) at once
             // instead of stalling until the next scan interval.
             if (_doConnect) {
-                connectToCamera();
+                startConnect();
                 _doConnect = false;
                 break;
             }
@@ -505,30 +609,52 @@ void gpUpdate() {
             // radio from having to time-share BLE scanning with the
             // SoftAP's Wi-Fi beaconing.
             //
-            // Skip this attempt entirely while a Web Serial bench session is
-            // bridging the FC UART -- see the matching comment in
-            // dji_camera.cpp's djiUpdate() for why: connect() below blocks
-            // loop() for up to BLE_CONNECT_TIMEOUT_MS (10s) if the camera is
-            // off/out of range, which can starve a bench reply past its own
-            // timeout and, during passthrough, outlast FC_UART_BENCH_IDLE_MS
-            // and corrupt Serial1's JSON framing the same way an unguarded
-            // OTA write would.
-            if (!serialConfigFcUartActive()) {
+            // The attempt is asynchronous, so an unreachable camera no longer
+            // stalls loop() (that used to need a guard here for Web-Serial
+            // bench sessions over the FC-UART passthrough).
+            {
                 char mac[18];
                 if (camRegistryActiveMac(CAMERA_GOPRO, mac, sizeof(mac)) &&
                     (now - _lastReconnectAttempt) >= BLE_RECONNECT_INTERVAL_MS) {
                     _lastReconnectAttempt = now;
-                    _targetAddress    = NimBLEAddress(mac);
+                    _targetAddress    = NimBLEAddress(std::string(mac), BLE_ADDR_PUBLIC);
                     _hasTargetAddress = true;
                     DBG("GP: direct reconnect to %s (no scan)", mac);
-                    connectToCamera();
+                    startConnect();
                 }
             }
             break;
 
+        case BLE_CONNECTING: {
+            const uint8_t ev = _connectEvent;
+            if (ev == GP_CONN_FAILED) {
+                connectFailed("camera unreachable or refused", _connectFailReason);
+                break;
+            }
+            if (ev == GP_CONN_UP) {
+                if (!_pClient || !_pClient->isConnected()) {
+                    connectFailed("link dropped before discovery", 0);
+                    break;
+                }
+                // Let the MTU exchange finish first (the old blocking
+                // connect() waited for it too), but not forever.
+                const uint32_t upMs = _linkUpMs;
+                if (!_mtuDone && (int32_t)(now - upMs) < (int32_t)BLE_MTU_WAIT_MS) break;
+                _connectEvent = GP_CONN_NONE;
+                finishConnect();
+                break;
+            }
+            // Backstop in case the stack never reports a result.
+            if (now - _connectStartMs >= BLE_CONNECT_TIMEOUT_MS + BLE_CONNECT_WATCHDOG_MS) {
+                if (_pClient) _pClient->cancelConnect();
+                connectFailed("no result from BLE stack, cancelled", 0);
+            }
+            break;
+        }
+
         case BLE_SCANNING:
             if (_doConnect) {
-                connectToCamera();
+                startConnect();
                 _doConnect = false;
                 break;
             }
@@ -594,10 +720,17 @@ const char* gpGetLastError() { return _lastError; }
 
 void gpTargetMac(const char *mac) {
     if (!mac || !*mac) return;
-    NimBLEScan *pScan = NimBLEDevice::getScan();
-    if (pScan && pScan->isScanning()) pScan->stop();
-    if (_pClient && _pClient->isConnected()) _pClient->disconnect();
-    _targetAddress    = NimBLEAddress(mac);
+    stopScan();
+    if (_pClient) {
+        if (_pClient->isConnected()) {
+            _pClient->disconnect();
+        } else if (_bleState == BLE_CONNECTING) {
+            // Cancel the attempt still in flight to the previous target;
+            // the _doConnect below is picked up once it reports back.
+            _pClient->cancelConnect();
+        }
+    }
+    _targetAddress    = NimBLEAddress(std::string(mac), BLE_ADDR_PUBLIC);
     _hasTargetAddress = true;
     _doConnect        = true;
     DBG("GP: targeting %s (direct connect)", mac);

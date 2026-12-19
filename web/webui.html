@@ -47,7 +47,7 @@
       <span class="size-2 rounded-full bg-warn" id="stateDot"></span><span id="stateTxt">CONNECTING</span>
     </div>
     <button class="grid size-9 place-items-center rounded-lg border border-line bg-raised hover:border-faint" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">
-      <svg class="size-[18px]"><use id="themeIco" href="#i-moon"/></svg>
+      <svg class="size-4.5"><use id="themeIco" href="#i-moon"/></svg>
     </button>
   </div>
 </header>
@@ -112,8 +112,10 @@
 
 <!-- ============================ CONTROLS ============================ -->
 <section id="tab-ctrl" hidden>
-  <div class="card">
+  <div class="card transition-opacity" id="swCard">
     <h2><svg class="ic"><use href="#i-sliders"/></svg>Record switch</h2>
+    <div class="note mb-3 hidden" id="swIgnored">Ignored while <b>Record on arm</b> is on.
+      Recording follows the FC arm state instead. Turn Record on arm off to use this switch.</div>
     <div class="field">
       <label for="selCh">Switch channel (record / stop)</label>
       <select id="selCh"></select>
@@ -134,13 +136,14 @@
     <div class="swrow">
       <label class="sw"><input type="checkbox" class="peer sr-only" id="swRoa"><i></i></label>
       <div><b>Record on arm</b>
-        <p class="text-xs text-muted">Starts recording automatically when Betaflight arms.</p></div>
+        <p class="text-xs text-muted">Records on arm instead of the record switch.
+        While this is on, the switch channel is ignored.</p></div>
     </div>
     <div class="swrow transition-opacity" id="sodRow">
       <label class="sw"><input type="checkbox" class="peer sr-only" id="swSod"><i></i></label>
       <div><b>Stop on disarm</b>
         <p class="text-xs text-muted">Stop the recording when the FC disarms. If off, keep recording until
-        the switch goes low or you stop it here.</p></div>
+        you stop it here.</p></div>
     </div>
     <div class="field mt-2 transition-opacity" id="sodDelayField">
       <label for="rngSodDelay">Stop delay<span id="lblSodDelay">0 s</span></label>
@@ -150,9 +153,10 @@
         again. Re-arming within this window cancels the stop.</div>
     </div>
     <button class="btn primary" id="saveBeh">Save behaviour</button>
-    <div class="note">The record switch always overrides: flipping it OFF clears an
-      armed-start. Camera commands are absolute start/stop, never toggles, so
-      reconnect retries are safe.</div>
+    <div class="note">Recording is triggered by <b>either</b> the arm state (Record on arm on)
+      <b>or</b> the record switch (Record on arm off), never both. Start/Stop on the
+      dashboard work in both modes. Camera commands are absolute start/stop, never
+      toggles, so reconnect retries are safe.</div>
   </div>
 
   <div class="card">
@@ -461,6 +465,7 @@ function syncSod(){
   const roa=$('swRoa').checked,sod=$('swSod').checked;
   $('swSod').disabled=!roa;$('sodRow').style.opacity=roa?1:.55;
   $('rngSodDelay').disabled=!(roa&&sod);$('sodDelayField').style.opacity=roa&&sod?1:.55;
+  $('swCard').style.opacity=roa?.55:1;$('swIgnored').classList.toggle('hidden',!roa);
 }
 $('swRoa').onchange=syncSod;$('swSod').onchange=syncSod;
 
@@ -855,7 +860,8 @@ function render(){
   $('kCamModel').textContent=c.model||' ';
   $('kRc').textContent=(r.rcValue>0)?(r.rcValue+' µs'):'---- µs';
   const sw=$('kSw');
-  if(r.rcValue>0){sw.textContent=r.switchOn?'SWITCH ON':'SWITCH OFF';sw.className='chip '+(r.switchOn?'rec':'ok');}
+  if(r.roa){sw.textContent='IGNORED (ARM MODE)';sw.className='chip';}
+  else if(r.rcValue>0){sw.textContent=r.switchOn?'SWITCH ON':'SWITCH OFF';sw.className='chip '+(r.switchOn?'rec':'ok');}
   else{sw.textContent='NO RC DATA';sw.className='chip warn';}
   $('kChLbl').textContent='switch on '+chLabel(r.auxCh!=null?r.auxCh:0);
 

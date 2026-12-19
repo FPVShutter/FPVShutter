@@ -158,7 +158,7 @@ pio run -t upload
 
 # 4. Watch it work
 pio device monitor -b 115200</code></pre>
-            <p>Dependencies (handled by PlatformIO): <code>h2zero/NimBLE-Arduino @ ^1.4.1</code>. Partition
+            <p>Dependencies (handled by PlatformIO): <code>h2zero/NimBLE-Arduino @ 2.4.0</code> (pinned). Partition
               table switched to <code>min_spiffs.csv</code> (BLE + Wi-Fi + web UI need the bigger app
               slot). The native-USB build flags from the hardware note above are required on "Super Mini"
               class boards.</p>
@@ -232,7 +232,7 @@ pio device monitor -b 115200</code></pre>
                 threshold</strong> (default 1800&nbsp;µs) and <strong>debounce</strong> (default
                 300&nbsp;ms) — hit <strong>Save switch settings</strong>.</li>
               <li>Optional: enable <strong>Record on arm</strong> (+ <strong>Stop on disarm</strong>) so
-                recording follows the arming state instead of a switch. The <strong>Stop-on-disarm
+                recording follows the arming state instead of a switch (the switch channel is then ignored). The <strong>Stop-on-disarm
                 delay</strong> gives you a grace period, so re-arming to turtle out of a crash keeps the
                 same recording going.</li>
               <li>Flip the switch and watch the Dashboard: the record-switch card should flip from IDLE to

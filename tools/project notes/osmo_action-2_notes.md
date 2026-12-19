@@ -29,7 +29,7 @@ The link dropped (`reason=520`). Attempts then failed with `status=13` (camera o
  
 ## Open items
 - A start command landing inside the `C1` saving window (Crash Flip re-arm) isn't bench-testable. Stop-on-disarm's delay should keep a start out of that window.
-- BLE connect blocks `loop()` for up to 10 s per attempt while the camera is off. Non-blocking connect is planned for a separate session.
+- ~~BLE connect blocks `loop()` for up to 10 s per attempt while the camera is off.~~ Fixed: connects are asynchronous since the NimBLE-Arduino 2.4.0 upgrade. Re-check the ~33 s power-cycle reconnect on the Action 2.
 - Action 3/4/5 Pro/6 are untested. Set `DJI_ACTION_FRAME_DISCOVERY` to 1 in `config.h` to log each new message type once.
 ## Sources
 - flosean/RotorREC: Action 2 hardware results (protocol facts only; the repo has no licence, no code used)

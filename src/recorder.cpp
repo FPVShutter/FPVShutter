@@ -25,6 +25,16 @@ static bool     _roaSuppress      = false;   // Manual stop while armed
 static bool     _disarmStopPending = false; 
 static uint32_t _disarmStopAt      = 0;      // Delay Time to stop recording
 
+// Switch-mode manual overrides (Web UI start/stop while in switch mode)
+static bool     _manualLatched    = false;   // Web UI start with switch low
+static bool     _switchHold       = false;   // Web UI stop with switch high
+
+// Trigger mode is exclusive: recordOnArm == true  -> arm state only,
+//                                               the RC switch is ignored.
+//                           recordOnArm == false -> RC switch only.
+static bool     _modeValid        = false;
+static bool     _lastArmMode      = false;
+
 // Desired state / last sent command
 static bool     _desired          = false;
 static int8_t   _pendingCmd       = 0;    // 1 = start pending retry, -1 = stop
@@ -63,6 +73,12 @@ static void clearRoaIntent() {
     _disarmStopPending = false;
 }
 
+/// Clear the switch-mode manual overrides.
+static void clearManualIntent() {
+    _manualLatched = false;
+    _switchHold    = false;
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────────────────────────────────────
@@ -86,6 +102,18 @@ void recorderFeedRcValue(uint16_t rcValueUsec) {
 void recorderUpdate() {
     const ShutterSettings &cfg = settingsGet();
     uint32_t now = millis();
+    const bool armMode = cfg.recordOnArm;
+
+    // ── Trigger-mode change (settings saved at runtime): drop every latch
+    //    from the old mode so nothing carries across. ─────────────────────
+    if (!_modeValid || armMode != _lastArmMode) {
+        if (_modeValid)
+            DBG("REC: trigger mode -> %s", armMode ? "ARM" : "SWITCH");
+        _modeValid   = true;
+        _lastArmMode = armMode;
+        clearRoaIntent();
+        clearManualIntent();
+    }
 
     // ── Debounce the RC switch ──────────────────────────────────────────
     if (_rcDataValid &&
@@ -96,8 +124,9 @@ void recorderUpdate() {
         DBG("SWITCH: ch%d %s (%u µs)", cfg.auxChannelIndex,
             _switchIsOn ? "ON" : "OFF", _lastRcValue);
 
-        // Explicit user intent via the switch always clears the RoA latch.
-        clearRoaIntent();
+        // Still tracked in arm mode so the Web UI can show the channel,
+        // but it only drives recording in switch mode.
+        if (!armMode) clearManualIntent();
     }
 
     // ── Arm-state edges ─────────────────────────────────────────────────
@@ -111,7 +140,7 @@ void recorderUpdate() {
 
         DBG("FC: %s", fc.armed ? "ARMED" : "DISARMED");
 
-        if (rising && cfg.recordOnArm && !_switchIsOn && !_roaSuppress) {
+        if (rising && armMode && !_roaSuppress) {
             DBG("REC: record-on-arm engaged");
             _roaLatched = true;
         }
@@ -121,7 +150,7 @@ void recorderUpdate() {
             DBG("REC: re-armed — delayed stop cancelled");
             _disarmStopPending = false;
         }
-        if (!rising && cfg.stopOnDisarm) {
+        if (!rising && armMode && cfg.stopOnDisarm) {
             if (cfg.stopOnDisarmDelayMs == 0) {
                 clearRoaIntent();   // unchanged immediate behaviour
             } else {
@@ -144,7 +173,9 @@ void recorderUpdate() {
     }
 
     // ── Compute desired state ───────────────────────────────────────────
-    bool newDesired = _switchIsOn || _roaLatched;
+    bool newDesired = armMode
+        ? _roaLatched
+        : ((_switchIsOn && !_switchHold) || _manualLatched);
 
     if (newDesired != _desired) {
         _desired = newDesired;
@@ -169,8 +200,11 @@ void recorderUpdate() {
 void recorderManualStart() {
     // Manual start: behave like a fresh desired=true edge.
     clearRoaIntent();
+    clearManualIntent();
     if (settingsGet().recordOnArm) {
-        _roaLatched = true;   // Keep it running until switch-off/manual stop
+        _roaLatched = true;     // Keep it running until disarm/manual stop
+    } else {
+        _manualLatched = true;  // Keep it running until a switch edge/manual stop
     }
     if (!_desired) _desired = true;
     sendStart();
@@ -178,9 +212,13 @@ void recorderManualStart() {
 
 void recorderManualStop() {
     clearRoaIntent();
+    clearManualIntent();
+    // Switch mode with the switch already high: hold the stop until the
+    // switch is next moved, otherwise it would restart on the next update.
+    if (!settingsGet().recordOnArm && _switchIsOn) _switchHold = true;
     _desired = false;
     // If armed with record-on-arm enabled and no stop-on-disarm, prevent an
-    // immediate re-latch until the FC disarms or the switch is used.
+    // immediate re-latch until the FC disarms.
     if (settingsGet().recordOnArm && fcGetTelemetry().armed &&
         !settingsGet().stopOnDisarm) {
         _roaSuppress = true;

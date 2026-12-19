@@ -150,22 +150,31 @@
   <!-- Record switch -->
   <section class="card">
     <h2>Record switch</h2>
-    <label>AUX channel index (0-15 = CH5-CH20)
-      <input type="number" id="auxChannel" min="0" max="15" step="1">
-    </label>
-    <label>ON threshold (us)
-      <input type="number" id="threshold" min="1200" max="1800" step="1">
-    </label>
-    <label>Debounce (ms)
-      <input type="number" id="debounce" min="50" max="1000" step="1">
-    </label>
+    <p class="hint">
+      Recording is triggered by <b>either</b> the arm state (Record on arm on) <b>or</b>
+      the record switch (Record on arm off), never both.
+    </p>
     <div class="row">
       <label class="switch-label"><input type="checkbox" id="recordOnArm"> Record on arm</label>
-      <label class="switch-label"><input type="checkbox" id="stopOnDisarm"> Stop on disarm</label>
+      <label class="switch-label" id="sodLabel"><input type="checkbox" id="stopOnDisarm"> Stop on disarm</label>
     </div>
-    <label>Stop-on-disarm delay (ms)
+    <label id="sodDelayLabel">Stop-on-disarm delay (ms)
       <input type="number" id="stopOnDisarmDelay" min="0" max="15000" step="50">
     </label>
+    <p class="hint" id="switchIgnored" hidden>
+      Switch channel is ignored while Record on arm is on. Recording follows the FC arm state.
+    </p>
+    <div id="switchFields">
+      <label>AUX channel index (0-15 = CH5-CH20)
+        <input type="number" id="auxChannel" min="0" max="15" step="1">
+      </label>
+      <label>ON threshold (us)
+        <input type="number" id="threshold" min="1200" max="1800" step="1">
+      </label>
+      <label>Debounce (ms)
+        <input type="number" id="debounce" min="50" max="1000" step="1">
+      </label>
+    </div>
     <button id="btnSaveSwitch" class="btn">Save switch settings</button>
   </section>
 

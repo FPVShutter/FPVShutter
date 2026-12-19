@@ -1,12 +1,14 @@
 // ============================================================================
 // recorder.h — Recording decision engine
 // ============================================================================
-// Combines three inputs into one "recording desired" signal and drives the
-// camera commands on transitions:
+// Turns one trigger source into a "recording desired" signal and drives the
+// camera commands on transitions. The trigger mode is exclusive:
 //
-//   • RC record switch (debounced, threshold from settings)
-//   • Record-on-arm (FC arm state from MSP_STATUS, optional stop-on-disarm)
-//   • Manual start/stop from the Web UI
+//   • Record-on-arm ON  -> FC arm state (MSP_STATUS, optional stop-on-disarm).
+//                          The RC switch channel is ignored.
+//   • Record-on-arm OFF -> RC record switch (debounced, threshold from settings).
+//
+// Manual start/stop from the Web UI works in either mode.
 //
 // Camera commands are absolute ("start"/"stop"), so re-sending after a BLE
 // reconnect is always safe — never a toggle.

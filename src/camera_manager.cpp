@@ -22,6 +22,8 @@
 #include "dji_rsdk_camera.h"
 #include "gopro_camera.h"
 #include <NimBLEDevice.h>
+#include <NimBLEBondMigration.h>
+#include "scan_results.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <cstring>
@@ -96,12 +98,18 @@ static void shutdownActiveBackend() {
     NimBLEScan *pScan = NimBLEDevice::getScan();
     if (pScan && pScan->isScanning()) {
         pScan->stop();
+        // NimBLE 2.x doesn't fire onScanEnd for an app-initiated stop(), so
+        // close the scan window here or later scans are refused.
+        scanResultsMarkComplete();
     }
-    std::list<NimBLEClient *> *clients = NimBLEDevice::getClientList();
-    if (clients) {
-        for (NimBLEClient *c : *clients) {
-            if (c->isConnected()) c->disconnect();
-        }
+    // Connects are asynchronous now, so the outgoing backend may have an
+    // attempt still in flight: cancel it (its onConnectFail moves that
+    // backend to BLE_DISCONNECTED).
+    if (ble_gap_conn_active()) {
+        ble_gap_conn_cancel();
+    }
+    for (NimBLEClient *c : NimBLEDevice::getConnectedClients()) {
+        c->disconnect();
     }
 }
 
@@ -128,9 +136,21 @@ void camInit() {
     // Initialize thread-safety primitives first
     initMutexes();
 
+    // NimBLE 2.x stores bonds in a different NVS layout than 1.x. Convert any
+    // 1.x-format bonds (GoPro pairing, cameras that requested LE security)
+    // so they keep working after the library upgrade. Entries are matched by
+    // blob size, so this is a no-op once they've been converted — safe to
+    // run every boot. Must run before NimBLEDevice::init().
+    if (!NimBLEBondMigration::migrateBondStoreToCurrent()) {
+        DBG("CAM: BLE bond store migration failed — bonded cameras may need re-pairing");
+    }
+
     DBG("CAM: Initialising NimBLE stack...");
     NimBLEDevice::init("ESP32-FPVShutter");
-    NimBLEDevice::setPower(blePowerToEspLevel(settingsGet().blePower));
+    // NimBLE 2.x: setPower() now takes dBm; setPowerLevel() keeps the
+    // esp_power_level_t enum. Passing the enum to setPower() would compile
+    // but silently set the wrong TX power.
+    NimBLEDevice::setPowerLevel(blePowerToEspLevel(settingsGet().blePower));
     DBG("CAM: BLE TX power = %s", blePowerName(settingsGet().blePower));
 
     // Bonding enabled (needed for GoPro LE pairing); Just Works IO caps.
@@ -321,11 +341,25 @@ void camStartUserScan() {
     }
 }
 
+NimBLEClient *camBleClient(NimBLEClientCallbacks *callbacks) {
+    static NimBLEClient *client = nullptr;
+    if (!client) {
+        client = NimBLEDevice::createClient();
+        if (!client) {
+            DBG("CAM: could not create the BLE client");
+            return nullptr;
+        }
+        client->setConnectTimeout(BLE_CONNECT_TIMEOUT_MS);   // ms in NimBLE 2.x
+    }
+    client->setClientCallbacks(callbacks, false);
+    return client;
+}
+
 // Apply a new BLE TX power level live. Safe to call any time after
 // camInit() -- e.g. from api_core.cpp when the user changes the picker in
 // the Web UI or bench console, without needing to reconnect the camera.
 void camSetBlePower(BlePowerLevel level) {
     if (!_stackReady) return;
-    NimBLEDevice::setPower(blePowerToEspLevel(level));
+    NimBLEDevice::setPowerLevel(blePowerToEspLevel(level));
     DBG("CAM: BLE TX power set to %s", blePowerName(level));
 }

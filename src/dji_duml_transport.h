@@ -124,11 +124,35 @@ struct DjiDumlSession {
     // hung up ~4.5 s later. false keeps the Nano / Action 2 path unchanged.
     bool fullServiceDiscovery = false;
 
+    // Async connect bookkeeping (NimBLE 2.x asyncConnect). connectEvent,
+    // connectFailReason and mtuDone are written from the NimBLE host task by
+    // the per-model client callbacks (via dumlOnConnect / dumlOnConnectFail /
+    // dumlOnMtuChange) and read by dumlUpdate() in loop().
+    volatile uint8_t connectEvent      = 0;  // DUML_CONN_* below
+    volatile int     connectFailReason = 0;
+    volatile bool    mtuDone           = false;
+    volatile uint32_t linkUpMs         = 0;  // millis() when the link came up
+    uint32_t connectStartMs            = 0;  // millis() when connect() was issued
+
+    // A user Scan that arrived while a connect attempt was in flight. The
+    // controller can't scan while it's initiating a connection, so the
+    // attempt is cancelled first and the scan starts once it has resolved.
+    bool                 scanPending          = false;
+    NimBLEScanCallbacks *pendingScanCallbacks = nullptr;
+
     // User-facing error from the last connect attempt. Empty = no error.
     char lastError[48] = "";
 
     void resetError()            { lastError[0] = '\0'; }
     void setError(const char *m) { strlcpy(lastError, m, sizeof(lastError)); }
+};
+
+// Values for DjiDumlSession::connectEvent.
+enum : uint8_t {
+    DUML_CONN_NONE    = 0,  // no attempt in flight
+    DUML_CONN_PENDING = 1,  // connect() issued, waiting on the stack
+    DUML_CONN_UP      = 2,  // link established, discovery not done yet
+    DUML_CONN_FAILED  = 3,  // attempt failed / timed out / was cancelled
 };
 
 /// Plain function-pointer notify callback, matching what NimBLERemoteCharacteristic
@@ -230,19 +254,44 @@ bool dumlHandlePairingFrame(DjiDumlSession &s, const DumlFrameHeader &hdr,
 // Connection lifecycle
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Opens the NimBLE client, connects to s.targetAddress, discovers the
-/// 0xFFF0 service + subscribes fff3/fff4, sets `modelName` into the shared
-/// CameraTelemetry.model field, and kicks off the pairing-arm handshake.
-/// Returns false (with s.lastError set) on any failure.
-bool dumlConnectToCamera(DjiDumlSession &s, CameraTelemetry &telemetry,
-                          const char *modelName,
-                          NimBLEClientCallbacks *clientCallbacks,
-                          DumlNotifyCallback notifyCallback);
+/// Starts a NON-BLOCKING connect to s.targetAddress and returns at once
+/// (s.bleState = BLE_CONNECTING). dumlUpdate() picks up the result on a
+/// later tick: once the link is up (and the MTU exchange has finished, or
+/// BLE_MTU_WAIT_MS has passed) it discovers the 0xFFF0 service, subscribes
+/// fff4/fff5, sets `modelName` into the shared CameraTelemetry.model field
+/// and kicks off the pairing-arm handshake. Returns false (with s.lastError
+/// set) only if the stack refused to start the attempt.
+bool dumlStartConnect(DjiDumlSession &s, NimBLEClientCallbacks *clientCallbacks);
 
-/// Starts a one-shot 5s discovery scan window with the given advertised-
-/// device callback object. Mirrors the duty-cycle/window tuning that keeps
-/// the Wi-Fi SoftAP beaconing during scans (40ms window / 100ms interval).
-void dumlStartScan(DjiDumlSession &s, NimBLEAdvertisedDeviceCallbacks *scanCallbacks);
+/// Call these from the per-model NimBLEClientCallbacks. They run on the
+/// NimBLE host task and only set flags in `s` for dumlUpdate() to act on.
+void dumlOnConnect(DjiDumlSession &s);
+void dumlOnMtuChange(DjiDumlSession &s);
+/// Returns true if this was a failed connect ATTEMPT (handled here). Returns
+/// false if the link had already been handed over to the protocol layer —
+/// NimBLE reports a link that dies within its first few connection events
+/// through onConnectFail instead of onDisconnect — in which case the caller
+/// must run its normal onDisconnect cleanup.
+bool dumlOnConnectFail(DjiDumlSession &s, int reason);
+
+/// Stop a discovery scan we started and mark the scan window complete.
+/// NimBLE 2.x no longer fires onScanEnd when the app calls stop() itself,
+/// so without this scanResults' _scanning flag would stay stuck true and
+/// every later Scan request would be rejected as "already scanning".
+void dumlStopScan();
+
+/// Base class for the per-model scan callbacks: supplies onScanEnd (the
+/// replacement for the old scan-complete function pointer). Derived classes
+/// only implement onResult().
+class DumlScanCallbacks : public NimBLEScanCallbacks {
+  public:
+    void onScanEnd(const NimBLEScanResults &results, int reason) override;
+};
+
+/// Starts a one-shot 5s discovery scan window with the given scan callback
+/// object. Mirrors the duty-cycle/window tuning that keeps the Wi-Fi SoftAP
+/// beaconing during scans (40ms window / 100ms interval).
+void dumlStartScan(DjiDumlSession &s, NimBLEScanCallbacks *scanCallbacks);
 
 /// Drives the shared state machine for one loop() tick: honours a pending
 /// doConnect, direct-reconnects to the registry's active saved MAC of
@@ -250,14 +299,11 @@ void dumlStartScan(DjiDumlSession &s, NimBLEAdvertisedDeviceCallbacks *scanCallb
 /// the scanning→disconnected transition, the pairing-arm→PIN timing + 30s
 /// auth timeout, and the connected-state keepalive/staleness watchdog.
 ///
-/// `skipAutoReconnect` mirrors the FC-UART-passthrough guard the project's
-/// history already fixed for this exact stall class: pass
-/// serialConfigFcUartActive(). A background reconnect attempt blocks loop()
-/// for up to BLE_CONNECT_TIMEOUT_MS if the saved camera is unreachable,
-/// which — during an active bench session over the FC-UART passthrough —
-/// outlasts FC_UART_BENCH_IDLE_MS and corrupts Serial1's JSON framing. A
-/// user-initiated connect (s.doConnect) is never skipped, only the
-/// *automatic* periodic one.
+/// `skipAutoReconnect` suppresses only the *automatic* periodic reconnect
+/// (e.g. the R SDK backend's backoff after the camera rejected us); a
+/// user-initiated connect (s.doConnect) is never skipped. Connects no longer
+/// block loop(), so this is no longer needed as a guard for bench sessions
+/// over the FC-UART passthrough.
 void dumlUpdate(DjiDumlSession &s, CameraTelemetry &telemetry, CameraType camType,
                  const char *modelName, bool skipAutoReconnect,
                  NimBLEClientCallbacks *clientCallbacks,

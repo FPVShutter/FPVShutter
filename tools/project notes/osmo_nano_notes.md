@@ -59,3 +59,10 @@ Other gets tried: `02/11` Camera Work Mode Get never got a reply.
 ## Open
 - The Action 2 may answer the same `02/19` query. Untested.
 - Only one timelapse setting was captured (param 20 / 600). The other timelapse intervals should only change the param.
+
+## Update 2026-12-19: `02/19` flag no longer reliable, SuperNight from `02/80`
+- The `02/19` last byte is now `04` for normal video at every frame rate (2.7K 4:3 at 24/25/30/48/50 fps all sent `00 5F xx 00 00 04`), so it no longer separates normal video from the special modes.
+- `02/80` `pData[68]` is the camera mode, in the same enum as the R SDK (`rsdkModeLabel`): `00` slo-mo, `01` normal video, `02` timelapse, `0A` hyperlapse, `28` SuperNight. All five confirmed on the bench, each changing the moment the mode was selected. Timelapse still reports work mode `pData[15]` = `00` (photo).
+- MODE element now comes straight from `pData[68]` via `rsdkModeLabel()`; work mode `00` -> `PHOTO` unless `pData[68]` is `02`. Until the first `pData[68]` arrives, the label falls back to fps > 60 -> `SLOMO`, `02/6D` data -> `TLAPSE`/`HLAPSE`, otherwise `VIDEO` (never `NIGHT`, since the `02/19` flag is `04` for plain video now); `02/6D` is only polled in that window.
+- Seen once during a mode switch: a single `02/80` with `pData[15]` `00` and `pData[68]` `00`, which would show PHOTO for one push.
+- `pData[68]` `05` = photo mode (R SDK `PHOTO`), confirmed on the bench.

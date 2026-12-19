@@ -70,7 +70,8 @@
           <li><strong>Switch / arm → ESP32:</strong> polls <code>MSP_RC</code> every 200&nbsp;ms; watches
             your configured AUX channel (debounced, configurable threshold). Polls
             <code>MSP_STATUS</code> + <code>MSP_BOXIDS</code> for arming state.</li>
-          <li><strong>ESP32 → Camera:</strong> desired-recording = switch ON OR (record-on-arm AND armed).
+          <li><strong>ESP32 → Camera:</strong> desired-recording = record-on-arm ? armed : switch ON.
+            The two triggers are exclusive: with record-on-arm on, the switch channel is ignored.
             On transitions it sends the camera's absolute start/stop command over BLE. Manual buttons in
             either Web UI do the same.</li>
           <li><strong>Camera → OSD:</strong> up to four independent strings (each a label plus up to four <a href="#osd-elements">OSD elements</a>) pushed on change (checked
@@ -194,8 +195,9 @@
           above, close the Configurator so the OS COM port is free, then use the console's plain
           <strong>"Connect (BF passthrough)"</strong> button and pick that same COM port.</p>
         <p>While a bench session is active on the FC UART (and for the whole of an OTA flash), the
-          firmware pauses its own MSP polling, OSD pushes and automatic camera reconnect attempts, so
-          nothing else writes to that UART and corrupts the JSON replies. The bench view's FC fields
+          firmware pauses its own MSP polling and OSD pushes, so nothing else writes to that UART and
+          corrupts the JSON replies. (Camera reconnects carry on in the background: they no longer
+          stall the main loop.) The bench view's FC fields
           freeze while this is happening; that's expected.</p>
         <div class="notice err">
           <svg><use href="#i-usb"/></svg>
@@ -338,7 +340,7 @@
             <tr><td>10</td><td>Frame rate</td><td><code>60FPS</code></td><td>✓</td><td></td><td>✓</td><td></td></tr>
             <tr><td>11</td><td>Res + fps</td><td><code>4K60</code></td><td>✓</td><td></td><td>✓</td><td></td></tr>
             <tr><td>12</td><td>Stabilisation</td><td><code>RS+ / HS / EIS OFF</code></td><td></td><td></td><td>✓</td><td></td></tr>
-            <tr><td>13</td><td>Card free</td><td><code>112G / 850M</code></td><td></td><td>✓</td><td>✓</td><td></td></tr>
+            <tr><td>13</td><td>Card free</td><td><code>112G / 850M</code></td><td>✓</td><td>✓</td><td>✓</td><td></td></tr>
             <tr><td>14</td><td>Overheat alert</td><td><code>HOT (blank when normal)</code></td><td></td><td></td><td>✓</td><td></td></tr>
           </table>
         </div>
@@ -465,9 +467,6 @@
             counted locally while encoding).</li>
           <li>DJI telemetry is tested on the Osmo Nano, Osmo Action 2, Osmo Action 4 and Osmo 360. The Action 3,
             Action 5 Pro, and Action 6 are untested.</li>
-          <li>While a saved camera is switched off, each reconnect attempt can block the main loop for up
-            to 10&nbsp;s (<code>BLE_CONNECT_TIMEOUT_MS</code>), freezing OSD and switch updates for that
-            time. Making the BLE connect non-blocking is on the roadmap.</li>
           <li>Native-USB C3 boards ("Super Mini" and similar) require the <code>ARDUINO_USB_MODE</code> /
             <code>ARDUINO_USB_CDC_ON_BOOT</code> build flags (already set in this repo) — see the
             <a href="setup.html#hardware">hardware note</a> in the setup guide.</li>
@@ -498,7 +497,7 @@
           <li>✅ OTA firmware flashing over Web Serial, including through Betaflight passthrough</li>
           <li>⬜ Osmo Action 4+ Bluetooth wake-from-sleep (DJI's <code>WKP</code> advert) for arm-to-record</li>
           <li>⬜ Resolution / fps for the Action 2 (try the same <code>02/19</code> query)</li>
-          <li>⬜ Non-blocking BLE connect (no loop stall while a saved camera is off)</li>
+          <li>✅ Non-blocking BLE connect (NimBLE-Arduino 2.x async connect — no loop stall while a saved camera is off)</li>
           <li>⬜ Lightweight MSP config panel ("configurator-lite" subtab)</li>
           <li>⬜ Profiles, camera configuration</li>
         </ul>
