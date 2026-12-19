@@ -8,12 +8,14 @@
 #include <NimBLEDevice.h>
 #include <vector>
 unsigned long g_millis=1000; std::vector<std::vector<uint8_t>> g_writes; notify_callback g_notify=nullptr; int g_disconnects=0;
+int g_connectMode=CONNECT_INSTANT, g_connectCalls=0, g_cancels=0; NimBLEClient* g_lastClient=nullptr;
 // ---- fakes for modules not under test
 static ShutterSettings S; ShutterSettings& settingsGet(){return S;}
 bool camRegistryActiveMac(uint8_t,char*,size_t){return false;}
 void camRegistryRemember(uint8_t,const char*,const char*){} bool camRegistryMayAutoConnect(uint8_t,const char*){return false;} void camRegistryClearDiscovered(){}
 void scanResultsAdd(uint8_t,const char*,const char*,int8_t,bool){} bool scanResultsIsShowAll(){return false;} void scanResultsStart(){} void scanResultsMarkComplete(){} void scanResultsUpdateSavedStatus(){}
 bool serialConfigFcUartActive(){return false;}
+NimBLEClient* camBleClient(NimBLEClientCallbacks* cb){ static NimBLEClient* c=nullptr; if(!c) c=NimBLEDevice::createClient(); c->setClientCallbacks(cb,false); return c; }
 // ----
 static int fails=0;
 #define CHECK(c) do{ if(!(c)){printf("  FAIL line %d: %s\n",__LINE__,#c);fails++;} else printf("  ok: %s\n",#c);}while(0)
@@ -22,9 +24,14 @@ static void camSend(uint8_t type,uint16_t seq,uint16_t key,const uint8_t*p,size_
   uint8_t b[128]; size_t fl=rsdkBuildFrame(b,sizeof b,type,seq,key>>8,key&0xFF,p,n);
   if(split && split<fl){ g_notify(nullptr,b,split,true); g_notify(nullptr,b+split,fl-split,true);} else g_notify(nullptr,b,fl,true);}
 static void tick(unsigned ms){ g_millis+=ms; djiRsdkUpdate(); }
+// Async connect: the first tick issues connect(), the next one (link already
+// up with CONNECT_INSTANT) does discovery and starts the handshake.
+static void connectTicks(){ tick(10); tick(1); }
 int main(){
   printf("== happy path (Action 4 approves)\n");
   djiRsdkInit(); djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10);
+  CHECK(djiRsdkGetState()==BLE_CONNECTING);       // async: link up, discovery next tick
+  tick(1);
   CHECK(djiRsdkGetState()==BLE_AUTHENTICATING); CHECK(g_writes.empty());
   tick(100); CHECK(g_writes.empty());              // before the 300 ms connect delay
   tick(300);
@@ -59,13 +66,43 @@ int main(){
   { bool sub=false; for(size_t i=before;i<g_writes.size();i++){RsdkFrame g; auto w=g_writes[i]; if(rsdkParseFrame(w.data(),w.size(),g)&&g.key()==0x1D05)sub=true;} CHECK(sub); }  // 15 s quiet -> resubscribe
   CHECK(djiRsdkIsReady()); int d0=g_disconnects; tick(5001); CHECK(g_disconnects==d0+1);  // no answer -> full reconnect
   printf("== rejection path\n");
-  g_writes.clear(); djiRsdkInit(); djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10); tick(400);
+  g_writes.clear(); djiRsdkInit(); djiRsdkTargetMac("60:60:1f:00:00:01"); connectTicks(); tick(400);
   CHECK(lastWrite(f) && f.key()==0x0019);
   creq[27]=1; camSend(0x02,0x50,0x0019,creq,33); d0=g_disconnects; tick(5);
   CHECK(g_disconnects==d0+1 && !djiRsdkIsReady() && !strcmp(djiRsdkGetLastError(),"camera rejected pairing"));
   printf("== garbage + DUML frame on the link does not break parsing\n");
-  djiRsdkInit(); djiRsdkTargetMac("x"); tick(10); tick(400); creq[27]=0;
+  djiRsdkInit(); djiRsdkTargetMac("x"); connectTicks(); tick(400); creq[27]=0;
   uint8_t duml[13]={0x55,0x0D,0x04,0x33,2,1,0,1,0x40,0,0,0,0}; g_notify(nullptr,duml,13,true);
   camSend(0x02,0x60,0x0019,creq,33); tick(5); CHECK(djiRsdkIsReady());
+  printf("== async connect: camera off / out of range\n");
+  g_lastClient->disconnect();                      // camSetCamera() drops the link before re-init
+  djiRsdkInit(); g_connectMode=CONNECT_PENDING; djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10);
+  CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  for(int i=0;i<50;i++) tick(100);                 // 5 s: loop keeps running, attempt still pending
+  CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  g_lastClient->failPendingConnect(); tick(1);     // controller reports the timeout
+  CHECK(djiRsdkGetState()==BLE_DISCONNECTED && !strcmp(djiRsdkGetLastError(),"connect failed"));
+  printf("== async connect: stack never reports back -> watchdog cancels\n");
+  int c0=g_cancels; djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10);
+  CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  tick(BLE_CONNECT_TIMEOUT_MS+BLE_CONNECT_WATCHDOG_MS-20); CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  tick(20); CHECK(g_cancels==c0+1 && djiRsdkGetState()==BLE_DISCONNECTED);
+  printf("== async connect: re-target while an attempt is in flight\n");
+  djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10); CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  c0=g_cancels; g_connectMode=CONNECT_INSTANT; djiRsdkTargetMac("60:60:1f:00:00:02");
+  CHECK(g_cancels==c0+1);                          // old attempt cancelled
+  tick(1); CHECK(djiRsdkGetState()==BLE_DISCONNECTED);   // its failure is processed
+  tick(1); tick(1); CHECK(djiRsdkGetState()==BLE_AUTHENTICATING);  // new target connects
+  printf("== link dies right after handover (reported via onConnectFail)\n");
+  CHECK(g_lastClient->isConnected());
+  g_lastClient->connected=false; g_lastClient->cb->onConnectFail(g_lastClient, 0x3E);
+  CHECK(djiRsdkGetState()==BLE_DISCONNECTED);      // cleaned up like onDisconnect
+  printf("== user Scan while a reconnect attempt is in flight\n");
+  g_connectMode=CONNECT_PENDING; djiRsdkTargetMac("60:60:1f:00:00:01"); tick(10);
+  CHECK(djiRsdkGetState()==BLE_CONNECTING);
+  c0=g_cancels; djiRsdkStartScan(); CHECK(g_cancels==c0+1);   // attempt cancelled, scan deferred
+  tick(1); CHECK(djiRsdkGetState()==BLE_DISCONNECTED);       // cancel processed
+  tick(1); CHECK(djiRsdkGetState()==BLE_SCANNING);           // deferred scan starts
+  g_connectMode=CONNECT_INSTANT;
   printf(fails?"\nFAILURES: %d\n":"\nALL PASS\n",fails); return fails;
 }

@@ -61,6 +61,17 @@ void camDisconnect();
 /// at the next camInit(), which reads it from settingsGet().blePower).
 void camSetBlePower(BlePowerLevel level);
 
+class NimBLEClient;
+class NimBLEClientCallbacks;
+/// The one NimBLE client every backend connects through, re-bound to the
+/// caller's callbacks. NimBLE 2.x keeps a fixed pool of
+/// CONFIG_BT_NIMBLE_MAX_CONNECTIONS clients (1 in platformio.ini) and
+/// createClient() returns nullptr once it's used up, so backends must not
+/// each create their own. Only the active backend calls this (right before
+/// it connects), so the callbacks always belong to whoever is connecting.
+/// Returns nullptr only if the BLE stack couldn't allocate a client at all.
+NimBLEClient *camBleClient(NimBLEClientCallbacks *callbacks);
+
 /// Sanitize device name to prevent XSS injection via BLE advertisements.
 /// Only allows alphanumeric, space, dash, underscore, dot. Replaces others with '?'.
 void sanitizeDeviceName(char* dest, const char* src, size_t maxSize);

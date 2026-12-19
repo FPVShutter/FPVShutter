@@ -95,7 +95,7 @@ static char              _lastModeName[22] = "";
 // ──────────────────────────────────────────────────────────────────────────────
 static void notifyCallback(NimBLERemoteCharacteristic *pChar, uint8_t *pData,
                             size_t length, bool isNotify);
-static bool isRsdkDevice(NimBLEAdvertisedDevice *device);
+static bool isRsdkDevice(const NimBLEAdvertisedDevice *device);
 static void resetSessionState();
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -245,18 +245,29 @@ static const DjiLinkHooks RSDK_HOOKS = {
 // BLE callbacks
 // ──────────────────────────────────────────────────────────────────────────────
 class RsdkClientCallbacks : public NimBLEClientCallbacks {
+    // Async connect (NimBLE 2.x): onConnect fires when the link comes up,
+    // before GATT discovery — dumlUpdate() finishes the connect in loop().
     void onConnect(NimBLEClient *pClient) override {
         DBG("RSDK: BLE connected");
+        dumlOnConnect(_session);
+    }
+    void onMTUChange(NimBLEClient *pClient, uint16_t mtu) override {
+        dumlOnMtuChange(_session);
+    }
+    void onConnectFail(NimBLEClient *pClient, int reason) override {
+        // A link that dies in its first few connection events is reported
+        // here instead of onDisconnect — clean up the same way if so.
+        if (!dumlOnConnectFail(_session, reason)) onDisconnect(pClient, reason);
     }
     // DJI's demo never pairs/encrypts at the BLE level, but NimBLE starts
     // pairing by itself if the camera sends an SMP Security Request (our
     // stack is configured for bonding because GoPro needs it). Log it so a
     // bench log shows whether that happens with the Action 4.
-    void onAuthenticationComplete(ble_gap_conn_desc *desc) override {
+    void onAuthenticationComplete(NimBLEConnInfo &connInfo) override {
         DBG("RSDK: BLE security change: encrypted=%u authenticated=%u bonded=%u",
-            desc->sec_state.encrypted, desc->sec_state.authenticated, desc->sec_state.bonded);
+            connInfo.isEncrypted(), connInfo.isAuthenticated(), connInfo.isBonded());
     }
-    void onDisconnect(NimBLEClient *pClient) {
+    void onDisconnect(NimBLEClient *pClient, int reason) override {
         DBG("RSDK: disconnected (%lu status pushes this session, %lu CRC errors)",
             (unsigned long)_statusPushes, (unsigned long)_rx.crcErrors());
         _session.bleState           = BLE_DISCONNECTED;
@@ -273,8 +284,8 @@ static RsdkClientCallbacks _clientCallbacks;
 
 // RTOS-safe scan callback: same rules as the other DJI backends (copy
 // NimBLE's temporaries, no NVS/heavy work here).
-class RsdkAdvertisedDeviceCallbacks : public NimBLEAdvertisedDeviceCallbacks {
-    void onResult(NimBLEAdvertisedDevice *advertisedDevice) override {
+class RsdkAdvertisedDeviceCallbacks : public DumlScanCallbacks {
+    void onResult(const NimBLEAdvertisedDevice *advertisedDevice) override {
         bool isMatched = isRsdkDevice(advertisedDevice);
         if (!isMatched && scanResultsIsShowAll()) {
             std::string addr = advertisedDevice->getAddress().toString();
@@ -290,7 +301,7 @@ class RsdkAdvertisedDeviceCallbacks : public NimBLEAdvertisedDeviceCallbacks {
         camRegistryRemember(CAMERA_DJI_RSDK, macStr.c_str(), nameStr.c_str());
 
         if (camRegistryMayAutoConnect(CAMERA_DJI_RSDK, macStr.c_str())) {
-            NimBLEDevice::getScan()->stop();
+            dumlStopScan();
             _session.targetAddress    = advertisedDevice->getAddress();
             _session.hasTargetAddress = true;
             _session.doConnect        = true;
@@ -311,7 +322,7 @@ static const char *RSDK_NAME_PREFIXES[] = {
     "Action 5", "Action 6", "Osmo 360", "OSMO 360", "OA4", "OA5", "OA6",
 };
 
-static bool isRsdkDevice(NimBLEAdvertisedDevice *device) {
+static bool isRsdkDevice(const NimBLEAdvertisedDevice *device) {
     if (settingsGet().scanAll) {
         std::string addr = device->getAddress().toString();
         return !addr.empty();
@@ -590,7 +601,7 @@ void djiRsdkUpdate() {
     }
 
     dumlUpdate(_session, _telemetry, CAMERA_DJI_RSDK, MODEL_NAME,
-               serialConfigFcUartActive() || backoff, &_clientCallbacks, notifyCallback);
+               backoff, &_clientCallbacks, notifyCallback);
 
     if (!djiRsdkIsReady()) return;
 

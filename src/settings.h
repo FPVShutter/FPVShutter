@@ -136,7 +136,7 @@ struct ShutterSettings {
     uint8_t    auxChannelIndex;      // RC channel used as record switch (0-based)
     uint16_t   rcThresholdUs;        // µs above which the switch is ON
     uint16_t   debounceMs;           // Switch debounce time
-    bool       recordOnArm;          // Start recording when FC arms
+    bool       recordOnArm;          // Trigger mode: true = arm state (RC switch ignored), false = RC switch
     bool       stopOnDisarm;         // Stop recording when FC disarms (needs recordOnArm)
     uint16_t   stopOnDisarmDelayMs;  // Grace period before stop-on-disarm fires (0 = instant)
     bool       scanAll;              // Accept any advertiser during discovery

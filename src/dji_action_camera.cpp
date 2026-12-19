@@ -100,17 +100,28 @@ static const uint8_t DUML_FLAG_REPLY_BIT  = 0x80;  // set on camera replies (0xC
 void        djiActionStartScan();
 static void notifyCallback(NimBLERemoteCharacteristic *pChar, uint8_t *pData,
                             size_t length, bool isNotify);
-static bool isDjiActionDevice(NimBLEAdvertisedDevice *device);
+static bool isDjiActionDevice(const NimBLEAdvertisedDevice *device);
 static void resetSessionTelemetry();
 
 // ──────────────────────────────────────────────────────────────────────────────
 // BLE Callbacks
 // ──────────────────────────────────────────────────────────────────────────────
 class ActionClientCallbacks : public NimBLEClientCallbacks {
+    // Async connect (NimBLE 2.x): onConnect fires when the link comes up,
+    // before GATT discovery — dumlUpdate() finishes the connect in loop().
     void onConnect(NimBLEClient *pClient) override {
         DBG("ACTION: Connected to camera");
+        dumlOnConnect(_session);
     }
-    void onDisconnect(NimBLEClient *pClient) {
+    void onMTUChange(NimBLEClient *pClient, uint16_t mtu) override {
+        dumlOnMtuChange(_session);
+    }
+    void onConnectFail(NimBLEClient *pClient, int reason) override {
+        // A link that dies in its first few connection events is reported
+        // here instead of onDisconnect — clean up the same way if so.
+        if (!dumlOnConnectFail(_session, reason)) onDisconnect(pClient, reason);
+    }
+    void onDisconnect(NimBLEClient *pClient, int reason) override {
         DBG("ACTION: Disconnected from camera (%lu status replies this session)",
             (unsigned long)_statusReplies);
         _session.bleState = BLE_DISCONNECTED;
@@ -128,8 +139,8 @@ static ActionClientCallbacks _clientCallbacks;
 // RTOS-SAFE scan callback — see dji_duml_transport.h's notes on the NimBLE
 // host task; same rules as the original file (no NVS/Serial/heavy work in
 // here, copy NimBLE's std::string temporaries before use).
-class ActionAdvertisedDeviceCallbacks : public NimBLEAdvertisedDeviceCallbacks {
-    void onResult(NimBLEAdvertisedDevice *advertisedDevice) override {
+class ActionAdvertisedDeviceCallbacks : public DumlScanCallbacks {
+    void onResult(const NimBLEAdvertisedDevice *advertisedDevice) override {
         bool isMatched = isDjiActionDevice(advertisedDevice);
         if (!isMatched && scanResultsIsShowAll()) {
             std::string addr = advertisedDevice->getAddress().toString();
@@ -146,7 +157,7 @@ class ActionAdvertisedDeviceCallbacks : public NimBLEAdvertisedDeviceCallbacks {
         camRegistryRemember(CAMERA_DJI_ACTION, macStr.c_str(), nameStr.c_str());
 
         if (camRegistryMayAutoConnect(CAMERA_DJI_ACTION, macStr.c_str())) {
-            NimBLEDevice::getScan()->stop();
+            dumlStopScan();
             _session.targetAddress    = advertisedDevice->getAddress();
             _session.hasTargetAddress = true;
             _session.doConnect        = true;
@@ -179,7 +190,7 @@ static const char *DJI_ACTION_OUI_PREFIXES[] = {
 static const size_t DJI_ACTION_OUI_COUNT =
     sizeof(DJI_ACTION_OUI_PREFIXES) / sizeof(DJI_ACTION_OUI_PREFIXES[0]);
 
-static bool isDjiActionDevice(NimBLEAdvertisedDevice *device) {
+static bool isDjiActionDevice(const NimBLEAdvertisedDevice *device) {
     if (settingsGet().scanAll) {
         std::string addr = device->getAddress().toString();
         return !addr.empty();
@@ -421,7 +432,7 @@ void djiActionInit() {
 
 void djiActionUpdate() {
     dumlUpdate(_session, _telemetry, CAMERA_DJI_ACTION, MODEL_NAME,
-               serialConfigFcUartActive(), &_clientCallbacks, notifyCallback);
+               false, &_clientCallbacks, notifyCallback);
 
     if (!djiActionIsReady()) return;
 

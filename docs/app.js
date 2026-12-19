@@ -513,7 +513,9 @@ function renderStatus(st) {
     $("stVideo").textContent = c.ready && parts.length ? parts.join(" · ") : "—";
   }
   $("stDesired").textContent = st.rec?.desired ? "ON" : "off";
-  $("stRcValue").textContent = st.rec ? `${st.rec.rcValue} us (ch ${st.rec.auxCh})` : "—";
+  $("stRcValue").textContent = st.rec
+    ? `${st.rec.rcValue} us (ch ${st.rec.auxCh})${st.rec.roa ? " · ignored, arm mode" : ""}`
+    : "—";
   $("stFc").textContent = st.fc?.alive
     ? `${st.fc.armed ? "ARMED" : "disarmed"} · ${(st.fc.vbat10 / 10).toFixed(1)}V · ${st.fc.board || ""}`
     : "no link";
@@ -730,6 +732,19 @@ function renderOsdPreview() {
   });
 }
 
+// Record on arm and the RC switch are exclusive trigger modes: dim whichever
+// side is inactive so it's obvious which settings actually apply.
+function syncTriggerMode() {
+  const roa = $("recordOnArm").checked;
+  const sod = $("stopOnDisarm").checked;
+  $("switchFields").style.opacity = roa ? 0.55 : 1;
+  $("switchIgnored").hidden = !roa;
+  $("stopOnDisarm").disabled = !roa;
+  $("sodLabel").style.opacity = roa ? 1 : 0.55;
+  $("stopOnDisarmDelay").disabled = !(roa && sod);
+  $("sodDelayLabel").style.opacity = roa && sod ? 1 : 0.55;
+}
+
 function populateForms(st) {
   $("camType").value = String(st.cam?.type ?? 0);
 
@@ -739,6 +754,7 @@ function populateForms(st) {
   $("recordOnArm").checked = !!st.rec?.roa;
   $("stopOnDisarm").checked = !!st.rec?.sod;
   $("stopOnDisarmDelay").value = st.rec?.sodDelay ?? 0;
+  syncTriggerMode();
 
   buildOsdEditor(st);
 
@@ -979,6 +995,9 @@ function wireStaticActions() {
       await pollStatus();
     });
   });
+
+  $("recordOnArm").addEventListener("change", syncTriggerMode);
+  $("stopOnDisarm").addEventListener("change", syncTriggerMode);
 
   $("btnSaveSwitch").addEventListener("click", (e) =>
     runAction(e.target, async () => {

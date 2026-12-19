@@ -58,7 +58,7 @@ One test session's log is usually enough to see what that camera sends.
   configurable from the Web UI - no recompiling.
 
 - **Record-on-arm** - optional auto-start when the FC arms, with optional
-  stop-on-disarm. Toggle it in the Web UI.
+  stop-on-disarm. Replaces the record switch while on (the two never both apply). Toggle it in the Web UI.
 
 - **Modular OSD telemetry on all 4 Custom Messages** - build each slot from
   an optional label plus up to four elements (camera state, record time,
@@ -137,8 +137,9 @@ One test session's log is usually enough to see what that camera sends.
    configured AUX channel (debounced, configurable threshold). Polls
    `MSP_STATUS` + `MSP_BOXIDS` for arming state.
 
-2. **ESP32 to Camera:** desired-recording = switch ON OR (record-on-arm AND
-   armed). On transitions it sends the camera's absolute start/stop command
+2. **ESP32 to Camera:** desired-recording = record-on-arm ? armed : switch
+   ON. The two triggers are exclusive: with record-on-arm on, the switch
+   channel is ignored. On transitions it sends the camera's absolute start/stop command
    over BLE. Manual buttons in the Web UI (or configurator) do the same.
 
 3. **Camera to OSD:** up to four independent strings pushed on change (checked
@@ -235,7 +236,7 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
-Dependencies (handled by PlatformIO): `h2zero/NimBLE-Arduino @ ^1.4.1`.
+Dependencies (handled by PlatformIO): `h2zero/NimBLE-Arduino @ 2.4.0` (pinned; 2.5.0 changed how early disconnects are reported).
 Partition table switched to `min_spiffs.csv` (BLE + Wi-Fi + web UI need the
 bigger app slot). `ARDUINO_USB_MODE` / `ARDUINO_USB_CDC_ON_BOOT` build flags
 are required for native-USB C3 boards — see the Hardware Requirements note
@@ -310,7 +311,8 @@ from the **Saved cameras** card in the same tab.
    settings**.
 
 3. Optional: enable **Record on arm** (+ **Stop on disarm**) so recording
-   follows the arming state instead of a switch.
+   follows the arming state instead of a switch. The switch channel is
+   ignored while this is on.
 
 4. Flip the switch and watch the Dashboard: the record-switch card should
    flip from IDLE to ON, and the camera starts/stops recording.
@@ -768,7 +770,7 @@ icons, not letters, in the lowercase range.
 | 10 | Frame rate | `60FPS` | ✓ | | ✓ | |
 | 11 | Res + fps | `4K60` | ✓ | | ✓ | |
 | 12 | Stabilisation | `RS+` / `HS` / `EIS OFF` | | | ✓ | |
-| 13 | Card free | `112G` / `850M` | | ✓ | ✓ | |
+| 13 | Card free | `112G` / `850M` | ✓ | ✓ | ✓ | |
 | 14 | Overheat alert | `HOT` (blank when normal) | | | ✓ | |
 
 Elements a camera doesn't report show `--` (the editors mark them **n/a**). When a
@@ -804,9 +806,6 @@ See "Web Serial configurator" above for the USB equivalent of this surface.
   record timer is counted locally while encoding).
 - DJI telemetry is tested on the Osmo Nano, Osmo Action 2 and Osmo Action 4.
   The Action 3, Action 5 Pro, Action 6 and Osmo 360 are untested.
-- While a saved camera is switched off, each reconnect attempt can block the
-  main loop for up to 10 s (`BLE_CONNECT_TIMEOUT_MS`), freezing OSD and switch
-  updates for that time. Making the BLE connect non-blocking is on the roadmap.
 - Native-USB C3 boards ("Super Mini" and similar) require the
   `ARDUINO_USB_MODE` / `ARDUINO_USB_CDC_ON_BOOT` build flags (already set in
   this repo) — see the Hardware Requirements note above.
@@ -830,7 +829,7 @@ See "Web Serial configurator" above for the USB equivalent of this surface.
 - [x] Osmo Action 2 support (polled status, battery and remaining time, heartbeat, in-place session recovery) - tested on a borrowed Action 2
 - [x] Osmo Action 4 support via DJI's official R SDK protocol (pushed status, record time, battery, remaining time, model detection) - tested on an Action 4
 - [ ] Osmo Action 4+ Bluetooth wake-from-sleep (DJI's `WKP` advert) for arm-to-record
-- [ ] Non-blocking BLE connect (no loop stall while a saved camera is off)
+- [x] Non-blocking BLE connect (NimBLE-Arduino 2.x async connect - no loop stall while a saved camera is off)
 - [x] Wi-Fi AP master switch + Bluetooth TX power setting (Web UI + Configurator)
 - [x] OTA firmware flashing over Web Serial, including through Betaflight passthrough (app-level chunked upload into the spare OTA partition)
 - [ ] Lightweight MSP config panel ("configurator-lite" subtab)

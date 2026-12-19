@@ -245,7 +245,8 @@ uint32_t osdElementSupportMask(uint8_t cameraType) {
         case CAMERA_DJI_NANO:
             m |= (1u << OSD_EL_MODE) |                         // 02/80 work mode
                  (1u << OSD_EL_RES) | (1u << OSD_EL_ASPECT) |  // 02/19 video format
-                 (1u << OSD_EL_FPS) | (1u << OSD_EL_FORMAT);
+                 (1u << OSD_EL_FPS) | (1u << OSD_EL_FORMAT) |
+                 (1u << OSD_EL_SD_FREE);                       // 02/80 free MB
             break;
         case CAMERA_DJI_ACTION:
             m |= (1u << OSD_EL_SD_FREE);                       // 02/71 free MB

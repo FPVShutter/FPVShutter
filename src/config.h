@@ -14,7 +14,7 @@
 #include <Arduino.h>
 
 // Firmware version string (shown in UI and OTA status endpoint)
-#define FIRMWARE_VERSION "v2.4.1"
+#define FIRMWARE_VERSION "v2.4.2"
 
 // ──────────────────────────────────────────────────────────────────────────────
 // UART / MSP Configuration
@@ -207,6 +207,16 @@
 #define DJI_ACTION_FRAME_DISCOVERY  0
 // Nano: off — resolution / fps found (02/19 reply, see dji_duml_transport.h).
 #define DJI_NANO_FRAME_DISCOVERY    0
+// Nano bench aid: 1 = log which 02/80 status-push bytes change from one push
+// to the next ("[offset] old->new"). On while hunting for stabilisation.
+#define DJI_NANO_STATUS_DIFF        0
+// Nano bench aid: 1 = in standby, cycle through every "Get" command in the
+// DUML camera set (02/xx, list from dji-firmware-tools) and log each reply,
+// then log again only when a reply changes. Change one camera setting and
+// the get that carries it shows up as "changed". On while hunting for
+// stabilisation. DJI_NANO_GET_PROBE_GAP_MS = delay between two gets.
+#define DJI_NANO_GET_PROBE          0
+#define DJI_NANO_GET_PROBE_GAP_MS   120
 // How often the Nano backend re-asks for resolution / fps (02/19) in
 // standby. The Nano never pushes it, so a menu change shows up on the OSD
 // within this long. Not polled while recording (it can't change then).
@@ -228,8 +238,20 @@
 // a hex dump. On until the Action 4 backend is hardware-verified.
 #define DJI_RSDK_FRAME_DISCOVERY    0
 
-// BLE connection timeout (milliseconds).
+// BLE connection timeout (milliseconds). Connects are asynchronous
+// (NimBLE 2.x asyncConnect), so this no longer stalls loop() — it's only how
+// long the controller keeps trying to reach an unreachable camera before the
+// attempt is reported as failed.
 #define BLE_CONNECT_TIMEOUT_MS    10000
+
+// Extra time on top of BLE_CONNECT_TIMEOUT_MS before loop() gives up on a
+// connect attempt the stack never reported back on, and cancels it itself.
+#define BLE_CONNECT_WATCHDOG_MS   2000
+
+// After the link comes up, how long to wait for the MTU exchange to finish
+// before starting GATT discovery anyway. The old blocking connect() waited
+// for it too; this keeps discovery from overlapping the exchange.
+#define BLE_MTU_WAIT_MS           1000
 
 // GoPro keep-alive interval — Open GoPro spec recommends every ~3 s.
 #define GOPRO_KEEPALIVE_INTERVAL_MS 3000
