@@ -243,9 +243,9 @@ async function connect() {
 //
 // `serialpassthrough`'s own argument syntax has changed between Betaflight
 // versions:
-//   • pre-25.12: a zero-based numeric port id (UART3 -> "2"), and the
+//   • 2025.12 and below: a zero-based numeric port id (UART3 -> "2"), and the
 //     `serial` command's listing was numeric-only too.
-//   • 25.12+: the `serial` command now names each port ("serial UART4 …")
+//   • 2026.06: the `serial` command now names each port ("serial UART4 …")
 //     and `serialpassthrough` takes that same name directly
 //     ("serialpassthrough UART4 115200") — a bare numeric id now fails
 //     with "Invalid port1".
@@ -260,7 +260,7 @@ const LS_BAUD_KEY = "fpvshutter.fcUartBaud";
 
 /// Pick the argument `serialpassthrough` wants for `uartNumber`, based on
 /// what the `serial` command actually printed (see block comment above).
-///   • 25.12/26.06 style: "serial UART3 1 115200 …"
+///   • 26.06 style: "serial UART3 1 115200 …"
 ///   • 2026.12+ (API 1.49) style: `serial` with no args prints each port
 ///     claim as a set command, e.g. "set msp_2_uart = UART3"
 /// Both mean serialpassthrough takes the port NAME. If any line shows named

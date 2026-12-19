@@ -13,7 +13,7 @@
 //     serial passthrough session targeting that UART (CLI: `serial` to
 //     check the argument style this firmware wants, then `serialpassthrough
 //     <target> <baud>` — see docs/app.js/README.md, the syntax changed in
-//     Betaflight 25.12). No direct USB access to the C3 needed: the bench
+//     Betaflight 26.06). No direct USB access to the C3 needed: the bench
 //     console drives this itself, then points its Web Serial connection at
 //     the FC's own COM port instead of the C3's. Betaflight stops running
 //     while passthrough is active, so this is strictly a bench-only path —
@@ -396,4 +396,4 @@ bool serialConfigFcUartActive() {
     // one step takes.
     if (_otaActive) return true;
     return _lastFcUartCmdMs != 0 && (millis() - _lastFcUartCmdMs) < FC_UART_BENCH_IDLE_MS;
-}
+}

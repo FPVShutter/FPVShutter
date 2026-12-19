@@ -183,8 +183,8 @@
         <div class="table-wrap">
           <table>
             <tr><th>Version</th><th>Syntax</th></tr>
-            <tr><td><strong>25.12</strong></td><td>a zero-based numeric port id, e.g. <code>serialpassthrough 2 115200</code> for UART3. The <code>serial</code> command's own listing was numeric-only too.</td></tr>
-            <tr><td><strong>26.06+</strong></td><td><code>serial</code> now names each port (<code>serial UART4 1 115200 …</code>) and <code>serialpassthrough</code> takes that same name directly — <code>serialpassthrough UART4 115200</code>. A bare numeric id now fails with <code>Invalid port1</code>.</td></tr>
+            <tr><td><strong>2025.12</strong></td><td>a zero-based numeric port id, e.g. <code>serialpassthrough 2 115200</code> for UART3. The <code>serial</code> command's own listing was numeric-only too.</td></tr>
+            <tr><td><strong>2026.06+</strong></td><td><code>serial</code> now names each port (<code>serial UART4 1 115200 …</code>) and <code>serialpassthrough</code> takes that same name directly — <code>serialpassthrough UART4 115200</code>. A bare numeric id now fails with <code>Invalid port1</code>.</td></tr>
             <tr><td><strong>2026.12+</strong></td><td><code>serial</code> with no arguments prints each port claim as a <code>set</code> command (<code>set msp_2_uart = UART3</code>); <code>serialpassthrough UART3 115200</code> is unchanged. MSP ports themselves are set with <code>msp_N_uart</code> in the CLI.</td></tr>
           </table>
         </div>
