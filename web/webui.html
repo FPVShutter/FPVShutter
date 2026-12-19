@@ -277,6 +277,20 @@
       <div class="kpi"><div class="kpi-l">Battery</div><div class="kpi-v" id="fVbat">--.- V</div><div class="kpi-h">via MSP_ANALOG</div></div>
       <div class="kpi"><div class="kpi-l">State</div><div class="kpi-v" id="fArm">--</div><div class="kpi-h" id="fCycle">loop -- µs</div></div>
     </div>
+    <div class="note hidden border border-warn/40 text-fg!" id="fNoLink"><b>No MSP replies from the
+      flight controller.</b> Check the wiring (ESP32 TX &rarr; FC RX, RX &rarr; TX) and that the FC's
+      UART is an MSP port at 115200:
+      <ul class="mt-1.5 list-disc pl-5">
+        <li><b>Betaflight 2025.12 / 2026.6:</b> Ports tab &rarr; turn on <b>MSP</b> for that UART.</li>
+        <li><b>Betaflight 2026.12+ (API 1.49):</b> the Ports tab can't assign MSP any more, so use the
+          CLI: <code>set msp_2_uart = UART3</code>, <code>set msp_2_baud = 115200</code>,
+          <code>save</code> (use your UART; <code>msp_1</code> is normally the USB port). Upgrading
+          to 2026.12 resets port assignments, so this has to be redone after the upgrade.</li>
+      </ul></div>
+    <div class="note hidden" id="fFeaturePorts"><b>Betaflight 2026.12+ detected (API 1.49).</b>
+      This FC sets MSP ports in the CLI (<code>msp_N_uart</code>), so the Configurator's Ports tab
+      won't show FPVShutter's UART as MSP. That's expected. Run <code>peripherals</code> in the
+      CLI to see it. Place the Custom Message elements on the OSD tab as usual.</div>
   </div>
   <div class="card">
     <h2><svg class="ic"><use href="#i-chip"/></svg>MSP console</h2>
@@ -881,6 +895,8 @@ function render(){
   $('fVbat').textContent=f.alive?(f.vbat10/10).toFixed(1)+' V':'--.- V';
   $('fArm').textContent=f.alive?(f.armed?'ARMED':'READY'):'NOLINK';
   $('fCycle').textContent=f.cycle?('loop '+f.cycle+' µs · rssi '+f.rssi):'';
+  $('fNoLink').classList.toggle('hidden',!!f.alive);
+  $('fFeaturePorts').classList.toggle('hidden',!(f.alive&&f.ports==='feature'));
 
   /* System tab */
   $('sHeap').textContent=sys.heap?Math.round(sys.heap/1024)+'K':'--';

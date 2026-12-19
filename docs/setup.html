@@ -123,8 +123,15 @@
           <div class="body">
             <h3>Configure Betaflight</h3>
             <ol>
-              <li><strong>Ports tab:</strong> enable <strong>MSP</strong> on the UART wired to the ESP32
-                (115200 baud, leave everything else off for that port).</li>
+              <li><strong>Give the ESP32's UART an MSP port (115200 baud):</strong>
+                <ul>
+                  <li><strong>Betaflight 2025.12 / 2026.6:</strong> Ports tab → enable <strong>MSP</strong>
+                    on the UART wired to the ESP32, leave everything else off for that port.</li>
+                  <li><strong>Betaflight 2026.12+ (API 1.49):</strong> the Ports tab can't assign MSP any more.
+                    In the <strong>CLI</strong> run <code>set msp_2_uart = UART3</code>,
+                    <code>set msp_2_baud = 115200</code>, <code>save</code>. Use the UART you wired;
+                    <code>msp_1</code> is normally the USB port. Check with <code>peripherals</code>.</li>
+                </ul></li>
               <li><strong>OSD tab:</strong> place <strong>Custom Message 1–4</strong> elements wherever you
                 want them on screen — position comes from Betaflight, <em>content</em> is pushed live by
                 FPVShutter.</li>
@@ -132,6 +139,12 @@
                 switch control. You don't need to create a Betaflight <em>mode</em> for it — FPVShutter
                 reads the raw RC channels.</li>
             </ol>
+            <div class="notice">
+              <svg><use href="#i-layers"/></svg>
+              <p><strong>Upgrading to Betaflight 2026.12 resets every serial port assignment.</strong>
+                After the upgrade, redo the CLI step above or FPVShutter won't hear from the FC.
+                The Configurator's Ports tab won't list the UART as MSP on 2026.12, and that's expected.</p>
+            </div>
             <div class="notice">
               <svg><use href="#i-layers"/></svg>
               <p>Your Betaflight build must support <strong>Custom Message OSD elements</strong>

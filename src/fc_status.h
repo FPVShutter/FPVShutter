@@ -43,4 +43,19 @@ const char* fcVariant();        // "BTFL"
 const char* fcFirmwareVersion();// "4.5.1"
 const char* fcBoardName();      // "SPRACINGH7ZERO" etc.
 
+/// Betaflight MSP API minor version that introduced per-feature port
+/// settings (Betaflight 2026.12). From here on a generic MSP device such as
+/// FPVShutter can only be given a port from the CLI (msp_N_uart); the
+/// Configurator's Ports tab no longer assigns MSP. Older versions
+/// (2025.12 = 1.47, 2026.6 = 1.48) still use the Ports tab function mask.
+#define FC_API_FEATURE_PORTS_MINOR  49
+
+/// True once MSP_API_VERSION has been answered.
+bool fcApiKnown();
+
+/// True when the FC is on API 1.49+ (Betaflight 2026.12 or newer), i.e. the
+/// MSP port for this device was set with `set msp_N_uart` in the CLI.
+/// False when the API is older or not known yet.
+bool fcUsesFeaturePorts();
+
 #endif // FC_STATUS_H

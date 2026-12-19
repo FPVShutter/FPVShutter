@@ -28,6 +28,8 @@ static uint32_t _lastIdentityReq   = 0;
 static uint8_t  _identityStep      = 0;
 
 static char _apiVersion[10]  = {0};
+static uint8_t _apiMajor     = 0;      // 0 = not known yet
+static uint8_t _apiMinor     = 0;
 static char _variant[6]      = {0};
 static char _fwVersion[12]   = {0};
 static char _boardName[17]   = {0};
@@ -47,6 +49,7 @@ void fcStatusInit() {
     _lastIdentityReq   = 0;
     // Clear identity strings
     memset(_apiVersion, 0, sizeof(_apiVersion));
+    _apiMajor = _apiMinor = 0;
     memset(_variant, 0, sizeof(_variant));
     memset(_fwVersion, 0, sizeof(_fwVersion));
     memset(_boardName, 0, sizeof(_boardName));
@@ -57,6 +60,14 @@ const char* fcApiVersion()      { return _apiVersion; }
 const char* fcVariant()         { return _variant; }
 const char* fcFirmwareVersion() { return _fwVersion; }
 const char* fcBoardName()       { return _boardName; }
+
+bool fcApiKnown() { return _apiMajor != 0; }
+
+bool fcUsesFeaturePorts() {
+    if (_apiMajor == 0) return false;
+    return _apiMajor > 1 ||
+           (_apiMajor == 1 && _apiMinor >= FC_API_FEATURE_PORTS_MINOR);
+}
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Feed parsed MSP responses
@@ -107,9 +118,13 @@ void fcStatusFeed(const MspMessage &msg) {
 
         case MSP_API_VERSION: {
             if (msg.payloadSize < 3 || _identityDone) break;
+            _apiMajor = msg.payload[1];
+            _apiMinor = msg.payload[2];
             snprintf(_apiVersion, sizeof(_apiVersion), "%u.%u",
-                     msg.payload[1], msg.payload[2]);
-            DBG("FC: API version %s", _apiVersion);
+                     _apiMajor, _apiMinor);
+            DBG("FC: API version %s (%s port model)", _apiVersion,
+                fcUsesFeaturePorts() ? "2026.12+ per-feature / CLI msp_N_uart"
+                                     : "legacy Ports tab");
             break;
         }
 
@@ -167,6 +182,7 @@ void fcStatusUpdate() {
         _armBitIndex       = -1;
         _lastIdentityReq   = 0;
         memset(_apiVersion, 0, sizeof(_apiVersion));
+        _apiMajor = _apiMinor = 0;
         memset(_variant, 0, sizeof(_variant));
         memset(_fwVersion, 0, sizeof(_fwVersion));
         memset(_boardName, 0, sizeof(_boardName));

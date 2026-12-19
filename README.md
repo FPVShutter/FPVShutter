@@ -205,8 +205,27 @@ The on-board status LED (GPIO8 on most C3 boards) blinks the link state:
 
 ### Step 2 - Configure Betaflight
 
-1. **Ports tab:** enable **MSP** on the UART wired to the ESP32
-   (115200 baud, leave everything else off for that port).
+1. **Give the ESP32's UART an MSP port (115200 baud).** How depends on your
+   Betaflight version:
+   - **2025.12 / 2026.6:** Ports tab → enable **MSP** on the UART wired to
+     the ESP32, leave everything else off for that port.
+   - **2026.12+ (MSP API 1.49):** ⚠️ **extra step.** The Ports tab is now an
+     overview only and generic MSP ports can only be set in the **CLI**:
+
+     ```
+     set msp_2_uart = UART3
+     set msp_2_baud = 115200
+     save
+     ```
+
+     Use the UART you wired, not necessarily UART3. Use `msp_2` (or `msp_3`)
+     because `msp_1` is normally the USB port. Check the result with
+     `peripherals`. The Configurator's Ports tab won't show it as MSP, and
+     that's expected.
+
+     **Upgrading to 2026.12 resets all serial port assignments**, so existing
+     FPVShutter installs stop talking to the FC until you redo this. The
+     device's web UI (FC tab) shows these steps when it gets no MSP replies.
 
 2. **OSD tab:** place **Custom Message 1-4** elements wherever you want them
    on your screen - position comes from Betaflight, *content* is pushed live
@@ -490,6 +509,9 @@ a stale MSP session that never switched over.
 >   and `serialpassthrough` takes that same name directly —
 >   `serialpassthrough UART4 115200`. A bare numeric id now fails with
 >   `Invalid port1`.
+> - **2026.12+:** `serial` with no arguments prints each port claim as a
+>   `set` command (`set msp_2_uart = UART3`). `serialpassthrough UART3
+>   115200` works the same as before.
 >
 > The configurator runs `serial` itself first and reads which style this
 > firmware actually prints, rather than assuming one — see

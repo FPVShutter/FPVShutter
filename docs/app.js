@@ -249,6 +249,9 @@ async function connect() {
 //     and `serialpassthrough` takes that same name directly
 //     ("serialpassthrough UART4 115200") — a bare numeric id now fails
 //     with "Invalid port1".
+//   • 2026.12+ (API 1.49): `serial` with no args lists each port claim as a
+//     set command ("set msp_2_uart = UART3"); serialpassthrough still takes
+//     the port name.
 // Rather than hardcode one scheme (and break on the other), we run `serial`
 // ourselves first and read which style this firmware actually prints.
 const FC_CLI_SETTLE_MS = 400;
@@ -257,13 +260,26 @@ const LS_BAUD_KEY = "fpvshutter.fcUartBaud";
 
 /// Pick the argument `serialpassthrough` wants for `uartNumber`, based on
 /// what the `serial` command actually printed (see block comment above).
+///   • 25.12/26.06 style: "serial UART3 1 115200 …"
+///   • 2026.12+ (API 1.49) style: `serial` with no args prints each port
+///     claim as a set command, e.g. "set msp_2_uart = UART3"
+/// Both mean serialpassthrough takes the port NAME. If any line shows named
+/// ports at all (even for another UART), use the name: an unclaimed UART
+/// simply isn't listed on 2026.12, and the numeric id would be rejected.
 function resolvePassthroughTarget(serialLines, uartNumber) {
-  const namedRe = new RegExp(`^serial\\s+(UART${uartNumber})\\b`, "i");
+  const legacyNamedRe = new RegExp(`^serial\\s+(UART${uartNumber})\\b`, "i");
+  const featureNamedRe = new RegExp(`^set\\s+\\w+_uart\\s*=\\s*(UART${uartNumber})\\b`, "i");
+  const anyFeatureLine = /^set\s+\w+_uart\s*=\s*[A-Z]/i;
+  const anyLegacyNamed = /^serial\s+(UART|VCP|SOFTSERIAL|LPUART)\w*\s/i;
+  let named = null;
   for (const line of serialLines) {
-    const m = line.match(namedRe);
-    if (m) return { target: m[1].toUpperCase(), style: "named (26.06+)" };
+    if (legacyNamedRe.test(line)) return { target: `UART${uartNumber}`, style: "named (26.06)" };
+    if (featureNamedRe.test(line)) return { target: `UART${uartNumber}`, style: "named (2026.12+)" };
+    if (!named && anyFeatureLine.test(line)) named = "named (2026.12+, UART not claimed)";
+    if (!named && anyLegacyNamed.test(line)) named = "named (26.06, UART not listed)";
   }
-  // No matching named line seen (older firmware, or a differently-worded
+  if (named) return { target: `UART${uartNumber}`, style: named };
+  // No named listing seen (older firmware, or a differently-worded
   // listing) — fall back to the legacy zero-based numeric id.
   return { target: String(uartNumber - 1), style: "numeric id (25.12, guessed)" };
 }
@@ -307,16 +323,32 @@ async function connectViaFcPassthrough() {
 
     logLine("[console] checking this firmware's serialpassthrough argument style…");
     await writeLine("serial");
-    const serialResp = await collectLines(500);
+    // 2026.12+ prints one "set …_uart = …" line per claim plus baud lines,
+    // so allow a little longer than the old one-line-per-port listing.
+    const serialResp = await collectLines(800);
     const { target, style } = resolvePassthroughTarget(serialResp.lines, uartNumber);
     logLine(`[console] using ${style} — target "${target}"`);
 
-    logLine(`[console] entering passthrough on ${target} @ ${baud}…`);
-    await writeLine(`serialpassthrough ${target} ${baud}`);
-    const result = await collectLines(1200, (line) => /forwarding/i.test(line) || /invalid port/i.test(line));
+    // Rejection text differs by version: "Invalid port1" (25.12/26.06) vs
+    // "Failed parsing port1 (…)" (2026.12+).
+    const rejected = (line) => /invalid port|failed parsing port/i.test(line);
+    const tryPassthrough = async (t) => {
+      logLine(`[console] entering passthrough on ${t} @ ${baud}…`);
+      await writeLine(`serialpassthrough ${t} ${baud}`);
+      return collectLines(1200, (line) => /forwarding/i.test(line) || rejected(line));
+    };
 
-    if (result.matched && /invalid port/i.test(result.matched)) {
-      throw new Error(`FC rejected "${target}" — ${result.matched.trim()}`);
+    let result = await tryPassthrough(target);
+    if (result.matched && rejected(result.matched)) {
+      // The style guess was wrong (e.g. the `serial` listing didn't arrive
+      // in time, or a firmware printed something we don't recognise). The
+      // FC stays at the CLI after a rejection, so just try the other form.
+      const other = /^UART/i.test(target) ? String(uartNumber - 1) : `UART${uartNumber}`;
+      logLine(`[console] FC rejected "${target}" (${result.matched.trim()}), retrying as "${other}"…`, "err");
+      result = await tryPassthrough(other);
+      if (result.matched && rejected(result.matched)) {
+        throw new Error(`FC rejected both "${target}" and "${other}" — ${result.matched.trim()}`);
+      }
     }
     if (!result.matched) {
       logLine('[console] no "Forwarding" confirmation seen — continuing anyway, check the raw log above', "err");

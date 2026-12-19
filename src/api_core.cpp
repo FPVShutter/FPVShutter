@@ -166,7 +166,7 @@ size_t apiBuildStatusJson(char *buf, size_t bufLen) {
         "\"lastError\":\"%s\","
         "\"cams\":%s,\"pending_cams\":%s,\"scanning\":%s,"
         "\"fc\":{\"alive\":%s,\"armed\":%s,\"vbat10\":%u,\"rssi\":%u,"
-        "\"cycle\":%u,\"api\":\"%s\",\"fw\":\"%s\",\"board\":\"%s\"},"
+        "\"cycle\":%u,\"api\":\"%s\",\"fw\":\"%s\",\"board\":\"%s\",\"ports\":\"%s\"},"
         "\"sys\":{\"heap\":%u,\"uptime\":%lu,\"ip\":\"%s\",\"sta\":%d,\"version\":\"%s\"}}",
         heap,
         (int)cfg.camera, camGetName(), (int)st, kStateNames[st], batt,
@@ -199,6 +199,9 @@ size_t apiBuildStatusJson(char *buf, size_t bufLen) {
         fc.fcAlive ? "true" : "false", fc.armed ? "true" : "false",
         fc.vbat10, fc.rssi / 10, fc.cycleTimeUs,
         fcApiVersion(), fcFirmwareVersion(), fcBoardName(),
+        // "feature" = API 1.49+ (Betaflight 2026.12+, MSP port set in the CLI),
+        // "legacy" = older Ports tab model, "" = API not known yet.
+        !fcApiKnown() ? "" : (fcUsesFeaturePorts() ? "feature" : "legacy"),
         heap, millis() / 1000UL, webApIp(),
         WiFi.softAPgetStationNum(),
         FIRMWARE_VERSION);
@@ -499,4 +502,4 @@ bool apiApplyCommand(const String &cmd, bool &shouldReboot,
     }
     if (errBuf) strlcpy(errBuf, "unknown command", errBufLen);
     return false;
-}
+}
