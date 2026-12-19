@@ -260,7 +260,7 @@ const LS_BAUD_KEY = "fpvshutter.fcUartBaud";
 
 /// Pick the argument `serialpassthrough` wants for `uartNumber`, based on
 /// what the `serial` command actually printed (see block comment above).
-///   • 26.06 style: "serial UART3 1 115200 …"
+///   • 2026.06 style: "serial UART3 1 115200 …"
 ///   • 2026.12+ (API 1.49) style: `serial` with no args prints each port
 ///     claim as a set command, e.g. "set msp_2_uart = UART3"
 /// Both mean serialpassthrough takes the port NAME. If any line shows named
@@ -273,15 +273,15 @@ function resolvePassthroughTarget(serialLines, uartNumber) {
   const anyLegacyNamed = /^serial\s+(UART|VCP|SOFTSERIAL|LPUART)\w*\s/i;
   let named = null;
   for (const line of serialLines) {
-    if (legacyNamedRe.test(line)) return { target: `UART${uartNumber}`, style: "named (26.06)" };
+    if (legacyNamedRe.test(line)) return { target: `UART${uartNumber}`, style: "named (2026.06)" };
     if (featureNamedRe.test(line)) return { target: `UART${uartNumber}`, style: "named (2026.12+)" };
     if (!named && anyFeatureLine.test(line)) named = "named (2026.12+, UART not claimed)";
-    if (!named && anyLegacyNamed.test(line)) named = "named (26.06, UART not listed)";
+    if (!named && anyLegacyNamed.test(line)) named = "named (2026.06, UART not listed)";
   }
   if (named) return { target: `UART${uartNumber}`, style: named };
   // No named listing seen (older firmware, or a differently-worded
   // listing) — fall back to the legacy zero-based numeric id.
-  return { target: String(uartNumber - 1), style: "numeric id (25.12, guessed)" };
+  return { target: String(uartNumber - 1), style: "numeric id (25.12 and below, guessed)" };
 }
 
 async function connectViaFcPassthrough() {
