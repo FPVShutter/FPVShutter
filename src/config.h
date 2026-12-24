@@ -35,6 +35,8 @@
 // serialConfigFcUartActive() to report the channel as an active bench
 // session rather than a live FC link.
 //
+//
+//
 // Must comfortably exceed the Configurator's worst-case request cycle,
 // not just its steady-state poll interval: docs/app.js polls status every
 // 1000ms but gives each request up to a 4000ms timeout before giving up
