@@ -526,6 +526,13 @@ async function pollStatus() {
 }
 
 function renderStatus(st) {
+  // "cfgLink" in the status reply is how the firmware says it has the
+  // Wireless Configurator; older builds don't send it.
+  const link = st.cfgLink;
+  $("linkState").textContent = !link ? "not available on this firmware"
+    : (LINK_STATES[link.st] || "?") + (link.name ? ` (${link.name})` : "");
+  $("configuratorLink").disabled = !link;
+  if (document.activeElement !== $("configuratorLink")) $("configuratorLink").checked = !!link?.on;
   lastStatus = st;
   $("stCamState").textContent = st.cam?.stateName ?? "—";
   $("stCamName").textContent = st.cam?.name || "(none)";
@@ -798,6 +805,10 @@ function populateForms(st) {
   $("blePower").value = String(st.blePower ?? 2);
 }
 
+// ConfiguratorLinkState in src/configurator_link.h
+const LINK_STATES = ["off", "restart needed to turn it on", "waiting for the FC", "ready",
+  "app connected", "hidden while armed", "paused (USB passthrough or update running)", "error"];
+
 // ──────────────────────────────────────────────────────────────────────────
 // OTA firmware update
 // ──────────────────────────────────────────────────────────────────────────
@@ -1013,6 +1024,20 @@ function wireStaticActions() {
       if (!r.ok) throw new Error(r.error || "failed");
       logLine(`[console] Bluetooth power -> ${e.target.selectedOptions[0].textContent}`);
     }));
+
+  $("configuratorLink").addEventListener("change", (e) => {
+    const want = e.target.checked;
+    runControlAction(e.target, async () => {
+      try {
+        const r = await sendCommand({ path: "settings", configuratorLink: want });
+        if (!r.ok) throw new Error(r.error || "failed");
+        logLine(`[console] Wireless Configurator ${want ? "on after a restart" : "off"}`);
+      } catch (err) {
+        e.target.checked = !want;
+        throw err;
+      }
+    });
+  });
 
   $("savedCamList").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");

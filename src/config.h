@@ -124,6 +124,23 @@
 // existing installs see no behaviour change until this is lowered.
 #define DEFAULT_BLE_POWER         BLE_POWER_HIGH
 
+// Wireless Configurator (configurator_link.h): Betaflight app over Bluetooth
+// through this board. Off by default: anyone in range can connect while it's
+// on and the FC is disarmed.
+#define DEFAULT_CONFIGURATOR_LINK false
+
+#define CFGLINK_TO_FC_BUF            4096    // app -> FC bytes waiting for the UART
+#define CFGLINK_UART_RX_BUF          4096    // FC -> app: Serial1 RX buffer (default 256)
+#define CFGLINK_NOTIFY_MAX           244     // Largest notification (one BLE data packet)
+#define CFGLINK_FLUSH_MS             3       // Send a partial packet after this FC pause
+#define CFGLINK_SETTLE_MS            60      // Quiet time before the app gets the UART
+#define CFGLINK_WRITE_WAIT_MS        100     // Longest wait for buffer space per write
+#define CFGLINK_ADV_RETRY_MS         1000
+#define CFGLINK_OSD_RESEND_MS        6000    // FC reboot time before OSD text is resent
+#define CFGLINK_SUBSCRIBE_TIMEOUT_MS 15000   // Drop a client that never opens the service
+#define CFGLINK_MIN_FREE_MBUFS       4       // BLE buffers always left for the camera
+#define CFGLINK_MSP_STATUS_EX        150     // Same leading fields as MSP_STATUS
+
 // SoftAP credentials for the Web UI (password empty = open network).
 #define WIFI_AP_DEFAULT_SSID      "FPVShutter"
 #define WIFI_AP_DEFAULT_PASS      "fpvshutter"

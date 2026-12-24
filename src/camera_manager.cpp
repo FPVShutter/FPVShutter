@@ -17,6 +17,7 @@
 // ============================================================================
 
 #include "camera_manager.h"
+#include "configurator_link.h"
 #include "dji_nano_camera.h"
 #include "dji_action_camera.h"
 #include "dji_rsdk_camera.h"
@@ -156,6 +157,9 @@ void camInit() {
     // Bonding enabled (needed for GoPro LE pairing); Just Works IO caps.
     NimBLEDevice::setSecurityAuth(true, false, true);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+
+    // Before any scan or connect: the GATT table can't change after that.
+    configuratorLinkInit();
 
     _stackReady = true;
 

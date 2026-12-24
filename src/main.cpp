@@ -39,6 +39,7 @@
 #include "wifiswitch.h"
 #include "cam_registry.h"
 #include "serial_config.h"
+#include "configurator_link.h"
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Internal State
@@ -188,6 +189,9 @@ void setup() {
     ledOff();
 
     // ── MSP / UART ──────────────────────────────────────────────────────
+    // The Betaflight app reads far more than our own polling does, so give
+    // the FC UART more room when the Wireless Configurator is on.
+    if (settingsGet().configuratorLink) Serial1.setRxBufferSize(CFGLINK_UART_RX_BUF);
     mspInit(Serial1);
     fcStatusInit();
     DBG("MSP: Initialised");
@@ -248,20 +252,27 @@ void loop() {
     // Serial1 continuously the moment a recording starts.
     bool fcUartBenchActive = serialConfigFcUartActive();
 
+    // Same rule while the Betaflight app is connected over Bluetooth: it owns
+    // Serial1, and may be in the CLI where our MSP bytes would be typed text.
+    configuratorLinkUpdate();
+    bool appOwnsUart = configuratorLinkActive();
+    bool fcUartBusy  = fcUartBenchActive || appOwnsUart;
+
     // 2. Send periodic MSP_RC requests to the Flight Controller.
-    if (!fcUartBenchActive) mspPollRC();
+    if (!fcUartBusy) mspPollRC();
 
     // 3. Parse any incoming UART bytes from the FC (RC + status/analog).
-    mspReadIncoming();
+    if (appOwnsUart) configuratorLinkPumpFc();
+    else             mspReadIncoming();
 
     // 4. FC polling state machine (arm detection, battery, identity).
-    if (!fcUartBenchActive) fcStatusUpdate();
+    if (!fcUartBusy) fcStatusUpdate();
 
     // 5. Recording decision engine: switch + record-on-arm + manual.
     recorderUpdate();
 
     // 6. Push the four Custom Message OSD slots to the FC.
-    if (!fcUartBenchActive) osdSlotsUpdate();
+    if (!fcUartBusy) osdSlotsUpdate();
 
     // 7. Serve the captive portal + REST API.
     camRegistryProcess();   // Flush cameras discovered by BLE scan callbacks

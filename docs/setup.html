@@ -127,10 +127,25 @@
                 <ul>
                   <li><strong>Betaflight 2025.12 / 2026.6:</strong> Ports tab → enable <strong>MSP</strong>
                     on the UART wired to the ESP32, leave everything else off for that port.</li>
+
                   <li><strong>Betaflight 2026.12+ (API 1.49):</strong> the Ports tab can't assign MSP any more.
-                    In the <strong>CLI</strong> run <code>set msp_2_uart = UART3</code>,
-                    <code>set msp_2_baud = 115200</code>, <code>save</code>. Use the UART you wired;
-                    <code>msp_1</code> is normally the USB port. Check with <code>peripherals</code>.</li>
+                    In the <strong>CLI</strong> run these, changing <code>UART3</code> to the UART your C3 is wired to:
+                    <code>set msp_2_uart = UART3</code>, <code>set msp_2_baud = 115200</code>, <code>save</code>.
+                    If <code>msp_2</code> is already in use, use <code>msp_3_uart</code> and <code>msp_3_baud</code>
+                    instead. Check with <code>peripherals</code>.
+                    <ul>
+                      <li><strong>There are three general MSP slots.</strong> USB always needs one (normally
+                        <code>msp_1</code>, so leave it alone), and onboard Bluetooth usually takes another. Raising
+                        <code>MAX_MSP_PORT_COUNT</code> above 3 doesn't work on 2026.12. If you need more general
+                        MSP ports than that, stay on 2026.6.</li>
+                      <li><strong>MSP VTXs and HD goggles don't need a slot.</strong> For DJI, HDZero and Walksnail,
+                        use <code>set osd_uart = UART1</code> (your VTX's UART),
+                        <code>set osd_displayport_device = MSP</code> and <code>set vtx_type = MSP</code>.</li>
+                      <li><strong>No slot free after restoring an old backup?</strong> An old <code>serial</code> line
+                        can put the VTX in an <code>msp_N</code> slot as well. If <code>peripherals</code> shows that,
+                        save a <code>diff all</code>, check the three VTX settings above, then free the slot with
+                        <code>set msp_3_uart = NONE</code> (use the slot number it shows).</li>
+                    </ul></li>
                 </ul></li>
               <li><strong>OSD tab:</strong> place <strong>Custom Message 1–4</strong> elements wherever you
                 want them on screen — position comes from Betaflight, <em>content</em> is pushed live by
@@ -191,10 +206,14 @@ pio device monitor -b 115200</code></pre>
               <li>Power the ESP32 (FC 5&nbsp;V or USB).</li>
               <li>On your phone or PC, join the Wi-Fi network <strong>FPVShutter</strong> (password:
                 <strong>fpvshutter</strong>).</li>
-              <li>The captive portal opens automatically on most devices; otherwise browse to
-                <strong>http://192.168.4.1</strong>.</li>
+              <li>Open a browser and go to <strong>http://192.168.4.1</strong> (type the
+                <code>http://</code>).</li>
               <li>You land on the <strong>Dashboard</strong> with live status cards.</li>
             </ol>
+            <p><strong>Android 17: <code>ERR_LOCAL_NETWORK_PERMISSION_MISSING</code>?</strong> Android is
+              blocking your browser from local devices. Go to <strong>Settings → Apps → Chrome →
+              Permissions → Nearby devices → Allow</strong>, then force stop and reopen Chrome. Other
+              browsers may need the same permission.</p>
             <p>See the <a href="webui.html">Web UI Guide</a> for a full tab-by-tab tour.</p>
           </div>
         </div>

@@ -14,7 +14,7 @@
 // Internal state
 // ──────────────────────────────────────────────────────────────────────────────
 
-static FcTelemetry _fc = {false, false, 0, 0, 0};
+static FcTelemetry _fc = {false, false, 0, 0, 0, false};
 
 static uint32_t _lastStatusPoll    = 0;
 static uint32_t _lastAnalogPoll    = 0;
@@ -32,7 +32,7 @@ static uint8_t _apiMajor     = 0;      // 0 = not known yet
 static uint8_t _apiMinor     = 0;
 static char _variant[6]      = {0};
 static char _fwVersion[12]   = {0};
-static char _boardName[17]   = {0};
+static char _boardName[21]   = {0};   // Betaflight board names are up to 20 chars
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Public API
@@ -41,6 +41,7 @@ static char _boardName[17]   = {0};
 void fcStatusInit() {
     _fc.armed   = false;
     _fc.fcAlive = false;
+    _fc.statusKnown = false;
     // Reset identity discovery state machine
     _identityDone      = false;
     _identityStep      = 0;
@@ -73,6 +74,19 @@ bool fcUsesFeaturePorts() {
 // Feed parsed MSP responses
 // ──────────────────────────────────────────────────────────────────────────────
 
+/// Copy `len` characters at `start` into _boardName. Leaves it alone if the
+/// text is empty or doesn't fit in the reply. The result goes into JSON, so
+/// anything that would need escaping is replaced.
+static void readBoardText(const MspMessage &msg, uint16_t start, uint8_t len) {
+    if (len == 0 || start + len > msg.payloadSize) return;
+    if (len > sizeof(_boardName) - 1) len = sizeof(_boardName) - 1;
+    for (uint8_t i = 0; i < len; i++) {
+        char c = (char)msg.payload[start + i];
+        _boardName[i] = (c < 0x20 || c > 0x7E || c == '"' || c == '\\') ? ' ' : c;
+    }
+    _boardName[len] = '\0';
+}
+
 void fcStatusFeed(const MspMessage &msg) {
     if (!msg.valid || msg.isError) return;
     _lastMspRxTime = millis();
@@ -91,6 +105,7 @@ void fcStatusFeed(const MspMessage &msg) {
                 // BOXIDS not received yet — assume the common default (bit 0).
                 _fc.armed = flags & 0x01;
             }
+            _fc.statusKnown = true;
             break;
         }
 
@@ -117,7 +132,7 @@ void fcStatusFeed(const MspMessage &msg) {
         }
 
         case MSP_API_VERSION: {
-            if (msg.payloadSize < 3 || _identityDone) break;
+            if (msg.payloadSize < 3) break;
             _apiMajor = msg.payload[1];
             _apiMinor = msg.payload[2];
             snprintf(_apiVersion, sizeof(_apiVersion), "%u.%u",
@@ -146,16 +161,17 @@ void fcStatusFeed(const MspMessage &msg) {
 
         case MSP_BOARD_INFO: {
             if (msg.payloadSize < 4) break;
-            memcpy(_boardName, msg.payload, 4);
-            _boardName[4] = '\0';
-            // Newer API versions append: revision u16, capabilities u8,
-            // then a length-prefixed target name.
+            // identifier[4] | hwRevision u16 | type u8 | capabilities u8 |
+            // target name | board name | manufacturer | signature...
+            // The names are a length byte followed by the characters. Best
+            // available: board name, then target name, then the identifier.
+            readBoardText(msg, 0, 4);
             if (msg.payloadSize > 8) {
-                uint8_t len = msg.payload[7];
-                if (len > sizeof(_boardName) - 1) len = sizeof(_boardName) - 1;
-                if (len && msg.payloadSize >= (uint8_t)(8 + len)) {
-                    memcpy(_boardName, &msg.payload[8], len);
-                    _boardName[len] = '\0';
+                uint8_t len = msg.payload[8];
+                readBoardText(msg, 9, len);
+                uint16_t next = 9 + len;
+                if (next < msg.payloadSize) {
+                    readBoardText(msg, next + 1, msg.payload[next]);
                 }
             }
             DBG("FC: board %s", _boardName);
@@ -205,6 +221,19 @@ void fcStatusUpdate() {
             }
         }
         return;  // Don't interleave regular polls with identity discovery
+    }
+
+    // Any of those replies can get lost (the first request after a reset
+    // often is), so keep asking for whatever is still missing.
+    if (now - _lastIdentityReq >= FC_IDENTITY_RETRY_MS) {
+        uint8_t missing = _apiMajor == 0     ? MSP_API_VERSION
+                        : _variant[0] == 0   ? MSP_FC_VARIANT
+                        : _fwVersion[0] == 0 ? MSP_FC_VERSION
+                        : _boardName[0] == 0 ? MSP_BOARD_INFO : 0;
+        if (missing) {
+            _lastIdentityReq = now;
+            mspSendRequest(missing);
+        }
     }
 
     if (now - _lastStatusPoll >= MSP_STATUS_POLL_INTERVAL_MS) {

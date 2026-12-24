@@ -75,10 +75,11 @@ enum MspParserState : uint8_t {
 
 struct MspMessage {
     uint8_t  cmd;                          // Command ID
-    uint8_t  payloadSize;                  // Number of payload bytes
+    uint8_t  payloadSize;                  // Number of payload bytes stored below
     uint8_t  payload[MSP_MAX_PAYLOAD_SIZE]; // Payload buffer
     bool     isError;                      // True if direction was '!'
     bool     valid;                        // True if CRC check passed
+    bool     truncated;                    // Reply was longer than payload[]; only the start is kept
 };
 
 // ──────────────────────────────────────────────────────────────────────────────

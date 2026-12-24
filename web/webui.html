@@ -201,6 +201,22 @@
       board sits right next to it; keep the camera close if you do. Takes effect
       straight away, with no reconnect.</div>
   </div>
+
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-bt"/></svg>Wireless Configurator</h2>
+    <div class="swrow">
+      <label class="sw"><input type="checkbox" class="peer sr-only" id="swLink"><i></i></label>
+      <div><b>Betaflight app over Bluetooth</b> <span class="chip" id="linkSt">OFF</span>
+        <p class="text-xs text-muted">Prototype. Connect the Betaflight app to your flight
+        controller through this board, with no USB cable.</p></div>
+    </div>
+    <div class="note">In the app, pick Bluetooth and choose <b id="linkName">FPVShutter</b>.
+      While it's connected, the record switch, record-on-arm and OSD text are paused.
+      It hides itself and disconnects when the quad is armed. <b>There is no
+      password</b>, so anyone nearby can connect while this is on: turn it off
+      when you're done. It can't flash Betaflight firmware.</div>
+    <button class="btn hidden mt-3" id="linkReboot">Restart to turn it on</button>
+  </div>
 </section>
 
 <!-- ============================ CAMERA ============================ -->
@@ -397,7 +413,16 @@ function syncRadioUI(){
   $('wifiChField').style.opacity=apOn?1:.55;
   $('selWifiCh').disabled=!apOn;
   press('#blePowerSeg [data-ble]','ble',S.blePower);
+  const l=S.cfgLink||{};
+  if(document.activeElement!==$('swLink'))$('swLink').checked=!!l.on;
+  const st=LINK_ST[l.st]||LINK_ST[0];
+  $('linkSt').textContent=st[0];$('linkSt').className='chip '+st[1];
+  $('linkName').textContent=l.name||'FPVShutter';
+  show('linkReboot',l.st===1);
 }
+/* ConfiguratorLinkState in configurator_link.h */
+const LINK_ST=[['OFF',''],['NEEDS RESTART','warn'],['WAITING FOR FC','warn'],['READY','ok'],
+  ['CONNECTED','ok'],['HIDDEN: ARMED','warn'],['PAUSED','warn'],['ERROR','rec']];
 
 /* ---------- render helpers ---------- */
 const ST_COLORS={READY:'var(--c-ok)',CONNECTED:'var(--c-ok)',CONNECTING:'var(--c-warn)',PAIRING:'var(--c-warn)',
@@ -706,6 +731,18 @@ document.querySelectorAll('#blePowerSeg [data-ble]').forEach(b=>{
   };
 });
 
+/* ---------- Wireless Configurator ---------- */
+$('swLink').onchange=async()=>{
+  const want=$('swLink').checked;
+  const j=await api('/api/settings',{configuratorLink:want});
+  if(!j.ok)$('swLink').checked=!want;
+  said(j,want?'Saved. Restart to turn it on':'Wireless Configurator off');
+  $('swLink').blur();poll();
+};
+$('linkReboot').onclick=async()=>{
+  said(await api('/api/command',{cmd:'reboot'}),'Restarting… reconnect in ~10 s');
+};
+
 /* ---------- tab switching ---------- */
 document.querySelectorAll('#tabs [data-tab]').forEach(btn=>{
   btn.onclick=()=>{
@@ -817,7 +854,7 @@ $('mspSend').onclick=async()=>{
   for(let i=0;i<pl.length;i+=32){
     const bytes=(pl.substr(i,32).match(/../g)||[]).join(' ');
     dump+='$M> cmd '+String(j.cmd).padStart(3)+'  off '+String(i/2).padStart(3,'0')+'  '+bytes+'\n';}
-  out.textContent='OK — '+j.len+' payload bytes\n\n'+dump;
+  out.textContent='OK — '+j.len+' payload bytes'+(j.truncated?' (longer reply, only the start is shown)':'')+'\n\n'+dump;
 };
 
 /* ---------- render ---------- */

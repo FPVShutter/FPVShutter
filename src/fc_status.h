@@ -22,6 +22,7 @@ struct FcTelemetry {
     uint16_t cycleTimeUs;
     uint16_t vbat10;            // Battery voltage ×10 (158 = 15.8 V)
     uint16_t rssi;              // 0–1023 (percentage-style RSSI)
+    bool     statusKnown;       // `armed` has been read at least once since boot
 };
 
 /// Initialise the FC status poller (call after mspInit()).
@@ -49,6 +50,9 @@ const char* fcBoardName();      // "SPRACINGH7ZERO" etc.
 /// Configurator's Ports tab no longer assigns MSP. Older versions
 /// (2025.12 = 1.47, 2026.6 = 1.48) still use the Ports tab function mask.
 #define FC_API_FEATURE_PORTS_MINOR  49
+
+/// How often an identity query that got no answer is sent again.
+#define FC_IDENTITY_RETRY_MS  2000
 
 /// True once MSP_API_VERSION has been answered.
 bool fcApiKnown();

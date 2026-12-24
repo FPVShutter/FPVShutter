@@ -263,6 +263,17 @@
       your ELRS receiver loses range with this board mounted next to it, and keep the camera close.</p>
   </section>
 
+  <!-- Wireless Configurator (prototype) -->
+  <section class="card">
+    <h2>Wireless Configurator (prototype)</h2>
+    <label class="switch-label"><input type="checkbox" id="configuratorLink"> Betaflight app over Bluetooth</label>
+    <p class="hint">Status: <strong id="linkState">—</strong></p>
+    <p class="hint">Connects the Betaflight app to your flight controller through this board. Turning it on
+      needs a restart (Reboot button); turning it off applies straight away. While the app is connected the
+      record switch, record-on-arm and OSD text are paused, and arming disconnects it. There is no password,
+      so anyone nearby can connect while it's on. It can't flash Betaflight firmware.</p>
+  </section>
+
   <!-- MSP -->
   <section class="card">
     <h2>MSP passthrough</h2>
@@ -300,7 +311,8 @@
 </footer>
 
 <script src="assets/site.js"></script>
-<script src="osd-format.js"></script>
-<script src="app.js"></script>
+<!-- Bump ?v= when these change, so browsers don't pair a new page with an old cached script -->
+<script src="osd-format.js?v=20261223"></script>
+<script src="app.js?v=20261223"></script>
 </body>
 </html>

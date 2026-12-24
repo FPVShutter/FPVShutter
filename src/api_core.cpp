@@ -42,6 +42,7 @@
 #include "cam_registry.h"
 #include "scan_results.h"
 #include "json_scan.h"
+#include "configurator_link.h"
 #include "web_server.h"   // sanitizeDeviceName(), webApIp(), webIsUp(), webInit()
 #include <WiFi.h>
 
@@ -163,6 +164,7 @@ size_t apiBuildStatusJson(char *buf, size_t bufLen) {
         "\"osd\":[\"%s\",\"%s\",\"%s\",\"%s\"],"
         "\"wifiSwitch\":%d,\"wifiOn\":%s,\"wifiApEnabled\":%s,"
         "\"blePower\":%d,\"blePowerName\":\"%s\",\"scanAll\":%s,"
+        "\"cfgLink\":{\"on\":%s,\"st\":%u,\"name\":\"%s\"},"
         "\"lastError\":\"%s\","
         "\"cams\":%s,\"pending_cams\":%s,\"scanning\":%s,"
         "\"fc\":{\"alive\":%s,\"armed\":%s,\"vbat10\":%u,\"rssi\":%u,"
@@ -193,6 +195,8 @@ size_t apiBuildStatusJson(char *buf, size_t bufLen) {
         cfg.wifiApEnabled ? "true" : "false",
         (int)cfg.blePower, blePowerName(cfg.blePower),
         cfg.scanAll ? "true" : "false",
+        cfg.configuratorLink ? "true" : "false",
+        (unsigned)configuratorLinkState(), configuratorLinkName(),
         safeErr,
         cams, pending,
         scanResultsIsScanning() ? "true" : "false",
@@ -227,6 +231,7 @@ bool apiApplySettings(const String &body, bool &apNeedsRestart, bool &apShouldSt
         !jsonHas(body, "lbl2") && !jsonHas(body, "lbl3") &&
         !jsonHas(body, "wifiSwitch") && !jsonHas(body, "wifiApEnabled") &&
         !jsonHas(body, "blePower") && !jsonHas(body, "scanAll") &&
+        !jsonHas(body, "configuratorLink") &&
         !jsonHas(body, "threshold") && !jsonHas(body, "debounce") &&
         !jsonHas(body, "stopOnDisarm") && !jsonHas(body, "stopOnDisarmDelay")) {
         if (errBuf) strlcpy(errBuf, "no recognized keys", errBufLen);
@@ -313,6 +318,12 @@ bool apiApplySettings(const String &body, bool &apNeedsRestart, bool &apShouldSt
         cfg.blePower = (BlePowerLevel)p;
         camSetBlePower(cfg.blePower);   // Applies live immediately, no reconnect
     }
+
+    // Turning it off applies straight away (configuratorLinkUpdate() stops
+    // advertising and drops the app). Turning it on needs a restart, which
+    // the UIs offer when status "cfgLink.st" reports CFGLINK_NEEDS_REBOOT.
+    if (jsonHas(body, "configuratorLink"))
+        cfg.configuratorLink = jsonGetBool(body, "configuratorLink");
 
     // OSD layout. Validate every slot into a copy first, so a bad value
     // leaves the live layout untouched.

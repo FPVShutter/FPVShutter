@@ -89,8 +89,8 @@ One test session's log is usually enough to see what that camera sends.
   machine. Camera commands are absolute start/stop (never toggles), so
   retries after reconnects are always safe.
   
-- **Built-in Web UI** - connect to the ESP32's Wi-Fi network and a
-  dashboard opens automatically (captive portal): live status, manual
+- **Built-in Web UI** - connect to the ESP32's Wi-Fi network and 
+  browse to `http://192.168.4.1` for the dashboard: live status, manual
   REC/STOP buttons, all configuration, OTA firmware updates, dark & light
   mode. Built with Tailwind CSS and served gzipped (~22 KB of flash).
 
@@ -286,8 +286,12 @@ into the Web UI, so the OSD formatter has a single JavaScript source.
 2. On your phone or PC, join the Wi-Fi network **`FPVShutter`**
    (password: **`fpvshutter`**).
 
-3. The captive portal opens automatically on most devices; otherwise browse
-   to **`http://192.168.4.1`**.
+3. Open a browser and go to **`http://192.168.4.1`** (type the `http://`).
+
+   > **Android 17: `ERR_LOCAL_NETWORK_PERMISSION_MISSING`?** Android is
+   > blocking your browser from local devices. Go to **Settings > Apps >
+   > Chrome > Permissions > Nearby devices > Allow**, then force stop and
+   > reopen Chrome. Other browsers may need the same permission.
 
 4. You land on the **Dashboard** with live status cards.
 
@@ -358,14 +362,26 @@ from the **Saved cameras** card in the same tab.
   (\~+9 dBm, default). Lower it if your ELRS receiver loses range with this
   board mounted close to it. It applies immediately, with no reconnect.
 
+- **Wireless Configurator** (Controls tab, **prototype**, off by default):
+  connects the Betaflight app to your FC over Bluetooth through this board,
+  for FCs with no Bluetooth or where you had to turn it off.
+  1. Turn it on and tap **Restart to turn it on**.
+  2. In the Betaflight app, pick Bluetooth and choose **`FPVShutter XXXX`**.
+
+  While the app is connected, the record switch, record-on-arm and OSD text are
+  paused. It only appears once the FC reports it is disarmed, and arming
+  disconnects the app. **There is no password**, so anyone nearby can connect
+  while it's on: turn it off when you're done. It uses the MSP UART rather than
+  USB, so it can't flash Betaflight and blackbox downloads are slow. If the app
+  drops out while in the CLI, power cycle the quad to leave the CLI.
+
 Done - go fly.
 
 ---
 
 ## Web UI Guide
 
-Connect a phone/PC to the FPVShutter Wi-Fi network - the captive portal
-opens automatically on most devices, otherwise browse to
+Connect a phone/PC to the FPVShutter Wi-Fi network, then browse to
 `http://192.168.4.1`. Five tabs along the top:
 
 | Tab | What you can do |
@@ -754,6 +770,7 @@ FPVShutter/
     +-- recorder.h/.cpp     # Switch/arm/manual -> record decision engine
     +-- osd_slots.h/.cpp    # Custom Message 1-4 push loop (MSP2_SET_TEXT)
     +-- osd_format.h/.cpp   # OSD element text formatter (mirrored in docs/osd-format.js)
+    +-- configurator_link.h/.cpp # Betaflight app over Bluetooth (prototype)
     +-- wifiswitch.h/.cpp   # AUX-switch power control for the Wi-Fi AP
     +-- json_scan.h/.cpp    # Tiny flat-JSON reader shared by both transports
     +-- api_core.h/.cpp     # Transport-agnostic status/settings/camera/
@@ -811,7 +828,7 @@ identical text.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/status` | Live telemetry snapshot (JSON) |
-| `POST /api/settings` | Update + persist settings. Keys: `camera` (0 Nano, 1 GoPro, 2 Action 2, 3 Action 4+), `auxChannel`, `threshold`, `debounce`, `recordOnArm`, `stopOnDisarm`, `stopOnDisarmDelay`, `scanAll`, `wifiSwitch`, `wifiApEnabled`, `blePower` (0-2), `osd0`-`osd3` (comma-separated element ids, e.g. `"1,3,2"`), `lbl0`-`lbl3` (label, max 6 chars), `slot0`-`slot3` (legacy presets 0-6), `ssid`, `pass` |
+| `POST /api/settings` | Update + persist settings. Keys: `camera` (0 Nano, 1 GoPro, 2 Action 2, 3 Action 4+), `auxChannel`, `threshold`, `debounce`, `recordOnArm`, `stopOnDisarm`, `stopOnDisarmDelay`, `scanAll`, `wifiSwitch`, `wifiApEnabled`, `blePower` (0-2), `configuratorLink` (on needs a reboot), `osd0`-`osd3` (comma-separated element ids, e.g. `"1,3,2"`), `lbl0`-`lbl3` (label, max 6 chars), `slot0`-`slot3` (legacy presets 0-6), `ssid`, `pass` |
 | `POST /api/camera` | `{"scan":true}` \| `{"pair":{"mac":"MAC","type":0\|1\|2\|3}}` \| `{"select":i}` \| `{"remove":i}` |
 | `POST /api/command` | `{"cmd":"start"\|"stop"\|"reboot"}` |
 | `POST /api/msp` | Read-only allowlisted MSP passthrough |
@@ -854,6 +871,7 @@ See "Web Serial configurator" above for the USB equivalent of this surface.
 - [x] Non-blocking BLE connect (NimBLE-Arduino 2.x async connect - no loop stall while a saved camera is off)
 - [x] Wi-Fi AP master switch + Bluetooth TX power setting (Web UI + Configurator)
 - [x] OTA firmware flashing over Web Serial, including through Betaflight passthrough (app-level chunked upload into the spare OTA partition)
+- [ ] Wireless Configurator: Betaflight app over Bluetooth (prototype, needs hardware testing)
 - [ ] Lightweight MSP config panel ("configurator-lite" subtab)
 - [ ] Profiles , Camera configuration.
 

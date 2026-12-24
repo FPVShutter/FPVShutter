@@ -64,6 +64,7 @@
 #include "api_core.h"
 #include "json_scan.h"
 #include "msp_protocol.h"
+#include "configurator_link.h"
 #include "fc_status.h"
 #include "web_server.h"   // webInit(), webStop()
 #include <Update.h>
@@ -125,6 +126,7 @@ static void handleMsp(Print &out, const String &line, bool viaFcUart) {
 
     long cmd = jsonGetNum(line, "cmd", -1);
     if (cmd < 0 || cmd > 255) { sendErr(out, "missing/invalid cmd"); return; }
+    if (configuratorLinkActive()) { sendErr(out, "the Betaflight app is using the FC link"); return; }
 
     while (Serial1.available()) Serial1.read();
     mspSendRequest((uint8_t)cmd);
@@ -157,10 +159,11 @@ static void handleMsp(Print &out, const String &line, bool viaFcUart) {
     }
     hex[o] = '\0';
 
-    char resp[192];
+    char resp[224];
     snprintf(resp, sizeof(resp),
-             "{\"ok\":true,\"cmd\":%u,\"len\":%u,\"payload\":\"%s\"}",
-             (unsigned)msg.cmd, (unsigned)msg.payloadSize, hex);
+             "{\"ok\":true,\"cmd\":%u,\"len\":%u,\"payload\":\"%s\"%s}",
+             (unsigned)msg.cmd, (unsigned)msg.payloadSize, hex,
+             msg.truncated ? ",\"truncated\":true" : "");
     out.println(resp);
 }
 

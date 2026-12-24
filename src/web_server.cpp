@@ -23,6 +23,7 @@
 #include "osd_slots.h"
 #include "cam_registry.h"
 #include "msp_protocol.h"
+#include "configurator_link.h"
 #include "scan_results.h"
 #include "web_assets.h"
 #include "json_scan.h"
@@ -181,6 +182,11 @@ static void handleMspPost() {
         return;
     }
 
+    if (configuratorLinkActive()) {
+        sendJsonError("the Betaflight app is using the FC link");
+        return;
+    }
+
     // Flush any stale bytes, then send the request and wait for the reply.
     // Safe here: we run inside loop()'s call stack (single-threaded), and the
     // main-loop parser simply resyncs on '$' afterwards.
@@ -221,10 +227,11 @@ static void handleMspPost() {
     }
     hex[o] = '\0';
 
-    char out[192];
+    char out[224];
     snprintf(out, sizeof(out),
-             "{\"ok\":true,\"cmd\":%u,\"len\":%u,\"payload\":\"%s\"}",
-             (unsigned)msg.cmd, (unsigned)msg.payloadSize, hex);
+             "{\"ok\":true,\"cmd\":%u,\"len\":%u,\"payload\":\"%s\"%s}",
+             (unsigned)msg.cmd, (unsigned)msg.payloadSize, hex,
+             msg.truncated ? ",\"truncated\":true" : "");
     _server.send(200, "application/json", out);
 }
 

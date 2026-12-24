@@ -37,6 +37,7 @@ static HardwareSerial *_fcSerial = nullptr;
 // Parser state
 static MspParserState _parserState = MSP_IDLE;
 static uint8_t  _parserPayloadIdx  = 0;
+static uint8_t  _parserWireSize    = 0;   // Size the FC sent (may exceed our buffer)
 static uint8_t  _parserCrcAccum    = 0;
 static MspMessage _parserMsg;
 
@@ -116,23 +117,23 @@ bool mspParseByte(uint8_t byte, MspMessage &outMsg) {
 
         // ── Payload size ────────────────────────────────────────────────
         case MSP_V1_SIZE:
-            _parserMsg.payloadSize = byte;
+            // Replies longer than our buffer (MSP_BOARD_INFO on current
+            // Betaflight) keep their first MSP_MAX_PAYLOAD_SIZE bytes. The
+            // CRC still covers all of it.
+            _parserWireSize = byte;
+            _parserMsg.truncated = byte > MSP_MAX_PAYLOAD_SIZE;
+            _parserMsg.payloadSize = _parserMsg.truncated ? MSP_MAX_PAYLOAD_SIZE : byte;
             _parserCrcAccum = byte;   // CRC starts with the size byte
             _parserPayloadIdx = 0;
-            if (byte > MSP_MAX_PAYLOAD_SIZE) {
-                // Payload too large for our buffer — drop frame.
-                DBG("MSP: payload too large (%d bytes), dropping", byte);
-                _parserState = MSP_IDLE;
-            } else {
-                _parserState = MSP_V1_CMD;
-            }
+            // 255 marks a "jumbo" frame with a different layout: not supported.
+            _parserState = byte == 255 ? MSP_IDLE : MSP_V1_CMD;
             break;
 
         // ── Command ID ──────────────────────────────────────────────────
         case MSP_V1_CMD:
             _parserMsg.cmd = byte;
             _parserCrcAccum ^= byte;  // XOR command into CRC
-            if (_parserMsg.payloadSize > 0) {
+            if (_parserWireSize > 0) {
                 _parserState = MSP_V1_PAYLOAD;
             } else {
                 _parserState = MSP_V1_CRC;
@@ -141,9 +142,12 @@ bool mspParseByte(uint8_t byte, MspMessage &outMsg) {
 
         // ── Payload bytes ───────────────────────────────────────────────
         case MSP_V1_PAYLOAD:
-            _parserMsg.payload[_parserPayloadIdx++] = byte;
+            if (_parserPayloadIdx < MSP_MAX_PAYLOAD_SIZE) {
+                _parserMsg.payload[_parserPayloadIdx] = byte;
+            }
+            _parserPayloadIdx++;
             _parserCrcAccum ^= byte;  // XOR each payload byte
-            if (_parserPayloadIdx >= _parserMsg.payloadSize) {
+            if (_parserPayloadIdx >= _parserWireSize) {
                 _parserState = MSP_V1_CRC;
             }
             break;

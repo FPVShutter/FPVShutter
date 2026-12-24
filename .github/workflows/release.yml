@@ -47,14 +47,14 @@ jobs:
           name: firmware.bin
 
       - name: Rename Artifact
-        run: mv firmware.bin ESP32-C3-SuperMini-V2.4.2.bin
+        run: mv firmware.bin ESP32-C3-SuperMini-V2.5.bin
           
       - name: Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v2.4.2
-          name: FPVShutter v2.4.2
-          files: ESP32-C3-SuperMini-V2.4.2.bin
+          tag_name: v2.5
+          name: FPVShutter v2.5
+          files: ESP32-C3-SuperMini-V2.5.bin
           prerelease: false
           draft: true
           token: ${{ github.token }}

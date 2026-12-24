@@ -65,7 +65,8 @@ class NimBLEClient;
 class NimBLEClientCallbacks;
 /// The one NimBLE client every backend connects through, re-bound to the
 /// caller's callbacks. NimBLE 2.x keeps a fixed pool of
-/// CONFIG_BT_NIMBLE_MAX_CONNECTIONS clients (1 in platformio.ini) and
+/// CONFIG_BT_NIMBLE_MAX_CONNECTIONS clients (2 in platformio.ini: the second
+/// connection is for the Betaflight app, see configurator_link.h) and
 /// createClient() returns nullptr once it's used up, so backends must not
 /// each create their own. Only the active backend calls this (right before
 /// it connects), so the callbacks always belong to whoever is connecting.

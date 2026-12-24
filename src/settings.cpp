@@ -21,6 +21,7 @@ static void applyDefaults() {
     _s.wifiSwitchCh        = DEFAULT_WIFI_SWITCH_CH;
     _s.wifiApEnabled       = DEFAULT_WIFI_AP_ENABLED;
     _s.blePower            = (BlePowerLevel)DEFAULT_BLE_POWER;
+    _s.configuratorLink    = DEFAULT_CONFIGURATOR_LINK;
 
     strlcpy(_s.apSsid, WIFI_AP_DEFAULT_SSID, sizeof(_s.apSsid));
     strlcpy(_s.apPass, WIFI_AP_DEFAULT_PASS, sizeof(_s.apPass));
@@ -53,6 +54,7 @@ void settingsLoad() {
     _s.wifiSwitchCh        = _prefs.getUChar("wifiCh", _s.wifiSwitchCh);
     _s.wifiApEnabled       = _prefs.getBool("apEn", _s.wifiApEnabled);
     _s.blePower            = (BlePowerLevel)_prefs.getUChar("blePwr", _s.blePower);
+    _s.configuratorLink    = _prefs.getBool("cfgLink", _s.configuratorLink);
 
     char buf[65] = {0};
     if (_prefs.getString("ssid", buf, sizeof(buf)) > 0) strlcpy(_s.apSsid, buf, sizeof(_s.apSsid));
@@ -126,6 +128,7 @@ void settingsSave() {
     _prefs.putUChar("wifiCh", _s.wifiSwitchCh);
     _prefs.putBool("apEn", _s.wifiApEnabled);
     _prefs.putUChar("blePwr", _s.blePower);
+    _prefs.putBool("cfgLink", _s.configuratorLink);
     _prefs.putString("ssid", _s.apSsid);
     _prefs.putString("apkey", _s.apPass);
 

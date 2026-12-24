@@ -155,6 +155,8 @@ struct ShutterSettings {
                                      // behaviour — AP allowed to run, optionally
                                      // still toggled in-field by wifiSwitchCh.
     BlePowerLevel blePower;          // BLE TX power (Low/Medium/High)
+    bool       configuratorLink;     // Betaflight app over Bluetooth (configurator_link.h).
+                                     // Turning it on takes effect after a restart.
 
     SavedCamera cams[MAX_SAVED_CAMERAS];
     uint8_t     camCount;
