@@ -12,7 +12,7 @@ Betaflight OSD - with a built-in **Web UI**.
 > **Not affiliated with or endorsed by DJI, GoPro or itsFPV.**
 > All protocols based on public documentation / community reverse-engineering.
 
----
+--- 
 
 # CAMERA SUPPORT
 Upstream Shutterlink supports DJI and GoPro, so does my fork. The DJI side has three
