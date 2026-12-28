@@ -1,11 +1,9 @@
 # FPVShutter - Camera Record Control and OSD Telemetry through Betaflight.
 
 ---
-[![Latest Pre-Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml/badge.svg?branch=V2.5)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml)
 
-[![Latest Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml)
+[![Latest Pre-Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml/badge.svg?branch=V2.5)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml) [![Latest Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml) [![Website Build](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment)
 
-[![Website Build](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment)
 ---
 
 Open-source CamLink alternative based on [shutterlink](https://github.com/rover1312/shutterlink): an ESP32-C3 BLE bridge that turns a radio
