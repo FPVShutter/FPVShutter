@@ -32,8 +32,7 @@ jobs:
     
       - name: Rename Artifact (ESP32-C3)
         run: cp firmware.bin ESP32-C3-SuperMini-V2.5.bin
-        with:
-          path: .pio/build/esp32c3/
+
       - name: Upload Build Artifact (ESP32-C3)
         uses: actions/upload-artifact@v7
         with:
@@ -42,8 +41,6 @@ jobs:
           
       - name: Rename Artifact (ESP32-S3)
         run: cp firmware.bin ESP32-S3-SuperMini-V2.5.bin
-        with:
-          path: .pio/build/esp32s3/
 
       - name: Upload Build Artifact (ESP32-S3)
         uses: actions/upload-artifact@v7
@@ -53,8 +50,6 @@ jobs:
 
       - name: Rename Artifact (ESP32-C6)
         run: cp firmware.bin ESP32-C6-SuperMini-V2.5.bin
-        with:
-          path: .pio/build/esp32c6/
 
       - name: Upload Build Artifact (ESP32-C6)
         uses: actions/upload-artifact@v7
