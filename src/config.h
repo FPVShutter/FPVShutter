@@ -3,6 +3,7 @@
 // ============================================================================
 // FPVShutter (ESP32-C3 / S3 / C6): Betaflight ↔ DJI Osmo / GoPro camera bridge.
 //
+//
 // Runtime-changeable options (camera brand, switch channel, record-on-arm,
 // OSD slot contents, Wi-Fi credentials) live in settings.h / NVS and are
 // edited from the built-in Web UI.  Only low-level defaults belong here.
