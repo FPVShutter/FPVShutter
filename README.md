@@ -1,7 +1,9 @@
 # FPVShutter - Camera Record Control and OSD Telemetry through Betaflight.
 
-<div style="text-align: center;">
+<div align="center;">
+  
   [![Latest Pre-Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml/badge.svg?branch=V2.5)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml) [![Latest Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml) [![Website Build](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment)
+  
 </div>
 
 ---
