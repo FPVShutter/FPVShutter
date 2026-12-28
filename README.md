@@ -1,5 +1,13 @@
 # FPVShutter - Camera Record Control and OSD Telemetry through Betaflight.
 
+---
+[![Latest Pre-Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml/badge.svg?branch=V2.5)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pre-release.yml)
+
+[![Latest Release](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/release.yml)
+
+[![Website Build](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/FPVShutter/FPVShutter/actions/workflows/pages/pages-build-deployment)
+---
+
 Open-source CamLink alternative based on [shutterlink](https://github.com/rover1312/shutterlink): an ESP32-C3 BLE bridge that turns a radio
 switch (or your arming switch!) into record control for **DJI Osmo Nano**,
 **DJI Osmo Action 2**, **DJI Osmo Action 4 / 5 Pro / 6** and **GoPro HERO8+** cameras, and pushes live camera telemetry into the
