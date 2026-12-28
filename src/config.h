@@ -1,7 +1,7 @@
 // ============================================================================
 // config.h — Project-wide configuration, pin definitions, and tunables
 // ============================================================================
-// ESP32-C3 FPVShutter: Betaflight ↔ DJI Osmo / GoPro camera bridge.
+// FPVShutter (ESP32-C3 / S3 / C6): Betaflight ↔ DJI Osmo / GoPro camera bridge.
 //
 // Runtime-changeable options (camera brand, switch channel, record-on-arm,
 // OSD slot contents, Wi-Fi credentials) live in settings.h / NVS and are
@@ -21,7 +21,8 @@
 // ──────────────────────────────────────────────────────────────────────────────
 
 // Hardware UART pins for Serial1 (connected to Betaflight FC).
-// On the ESP32-C3 DevKitM-1, any GPIO can be mapped to UART1.
+// Any GPIO can be mapped to UART1, so the C3, S3 and C6 boards share this wiring.
+// (GPIO4/5 are strapping pins on the C6, but only for SDIO timing, unused here.)
 // Connect FC TX → ESP32 RX_PIN, FC RX → ESP32 TX_PIN.
 #define FC_UART_RX_PIN        5   // GPIO5 — receives data FROM the FC
 #define FC_UART_TX_PIN        4   // GPIO4 — sends data TO the FC
@@ -288,9 +289,35 @@
 // Status LED (optional, for visual feedback)
 // ──────────────────────────────────────────────────────────────────────────────
 
-// Built-in LED on most ESP32-C3 dev boards (GPIO8, active LOW on DevKitM-1).
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// ESP32-S3 Super Mini: WS2812 RGB LED on GPIO48 (clones vary, check yours).
+#define BOARD_NAME            "ESP32-S3"
+#define STATUS_LED_PIN        48
+#define STATUS_LED_RGB        1
+#define STATUS_LED_SWAP_RG    1      // 1 if red and green show swapped (LED wired RGB, not GRB)
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+// ESP32-C6 Super Mini: WS2812 RGB LED on GPIO8 (clones vary, check yours).
+#define BOARD_NAME            "ESP32-C6"
 #define STATUS_LED_PIN        8
+#define STATUS_LED_RGB        1
+#define STATUS_LED_SWAP_RG    1      // 1 if red and green show swapped (LED wired RGB, not GRB)
+#else
+// Built-in LED on most ESP32-C3 dev boards (GPIO8, active LOW on DevKitM-1).
+#define BOARD_NAME            "ESP32-C3"
+#define STATUS_LED_PIN        8
+#define STATUS_LED_RGB        0
 #define LED_ACTIVE_LOW        true   // Set to false if your LED is active HIGH
+#endif
+
+// Colour per state on boards with an RGB LED, as red, green, blue (0-255 each;
+// kept low because these LEDs are very bright). The blink patterns are the same
+// on every board. If red and green look swapped, flip STATUS_LED_SWAP_RG for
+// your board above instead of editing these.
+#define LED_RGB_SEARCHING       0, 0, 20     // Blue: disconnected / scanning
+#define LED_RGB_CONNECTING      16, 10, 0    // Yellow: connecting / pairing
+#define LED_RGB_STANDBY         0, 16, 0     // Green: connected, standby
+#define LED_RGB_RECORDING       24, 0, 0     // Red: recording
+#define LED_RGB_CONFIGURATOR    16, 0, 16    // Purple: Betaflight app over BLE
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Debug

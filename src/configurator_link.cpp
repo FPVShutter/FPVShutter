@@ -15,6 +15,9 @@
 #include <NimBLEDevice.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/stream_buffer.h>
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#include <esp_mac.h>   // esp_read_mac() moved here in ESP-IDF 5 (C6 build)
+#endif
 
 #include "config.h"
 #include "fc_status.h"

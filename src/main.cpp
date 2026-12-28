@@ -1,5 +1,5 @@
 // ============================================================================
-// main.cpp — ESP32-C3 FPVShutter: Main Entry Point & State Machine
+// main.cpp — FPVShutter: Main Entry Point & State Machine
 // ============================================================================
 // Open-source camera control bridge.
 //
@@ -55,13 +55,66 @@ static bool     _ledState      = false;
 // LED Helpers
 // ──────────────────────────────────────────────────────────────────────────────
 
+#if STATUS_LED_RGB
+// Arduino core 3.x (the C6 build) renamed neopixelWrite().
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#define LED_RGB_WRITE rgbLedWrite
+#else
+#define LED_RGB_WRITE neopixelWrite
+#endif
+static uint8_t _ledRgb[3] = {LED_RGB_SEARCHING};   // Colour used while lit
+#endif
+
+static void ledWrite(bool on) {
+#if STATUS_LED_RGB
+    // updateStatusLED() calls this on every loop() while the LED is solid, and
+    // each WS2812 write blocks briefly, so only send changes. The 1 s refresh
+    // corrects the colour if a write was ever garbled.
+    static uint32_t last   = UINT32_MAX;
+    static uint32_t lastMs = 0;
+    uint8_t  r   = on ? _ledRgb[0] : 0;
+    uint8_t  g   = on ? _ledRgb[1] : 0;
+    uint8_t  b   = on ? _ledRgb[2] : 0;
+    uint32_t rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    uint32_t now = millis();
+    if (rgb == last && now - lastMs < 1000) return;
+    last   = rgb;
+    lastMs = now;
+#if STATUS_LED_SWAP_RG
+    LED_RGB_WRITE(STATUS_LED_PIN, g, r, b);
+#else
+    LED_RGB_WRITE(STATUS_LED_PIN, r, g, b);
+#endif
+#else
+    digitalWrite(STATUS_LED_PIN, on != LED_ACTIVE_LOW ? HIGH : LOW);
+#endif
+}
+
+/// Pick the colour for the current state. No effect on single-colour LEDs.
+static void ledColor(uint8_t r, uint8_t g, uint8_t b) {
+#if STATUS_LED_RGB
+    _ledRgb[0] = r;
+    _ledRgb[1] = g;
+    _ledRgb[2] = b;
+    ledWrite(_ledState);   // Recolour now if lit; does nothing if unchanged
+#else
+    (void)r; (void)g; (void)b;
+#endif
+}
+
+/// Like ledColor(), but purple while the Betaflight app is connected.
+static void ledColorOrApp(uint8_t r, uint8_t g, uint8_t b) {
+    if (configuratorLinkActive()) ledColor(LED_RGB_CONFIGURATOR);
+    else                          ledColor(r, g, b);
+}
+
 static void ledOn() {
-    digitalWrite(STATUS_LED_PIN, LED_ACTIVE_LOW ? LOW : HIGH);
+    ledWrite(true);
     _ledState = true;
 }
 
 static void ledOff() {
-    digitalWrite(STATUS_LED_PIN, LED_ACTIVE_LOW ? HIGH : LOW);
+    ledWrite(false);
     _ledState = false;
 }
 
@@ -81,6 +134,9 @@ static void ledBlink(uint32_t intervalMs) {
 //   • BLE connecting / pairing    : fast blink (200 ms)
 //   • BLE connected, standby      : solid ON
 //   • Recording desired           : medium blink (500 ms)
+// RGB boards also show a colour per state (LED_RGB_* in config.h). While the
+// Betaflight app is connected the colour is purple instead, with the same blink
+// patterns. Recording stays red so it is never hidden.
 
 static void updateStatusLED() {
     BleConnectionState bleState = camGetState();
@@ -88,18 +144,22 @@ static void updateStatusLED() {
     switch (bleState) {
         case BLE_DISCONNECTED:
         case BLE_SCANNING:
+            ledColorOrApp(LED_RGB_SEARCHING);
             ledBlink(1000);
             break;
 
         case BLE_CONNECTING:
         case BLE_AUTHENTICATING:
+            ledColorOrApp(LED_RGB_CONNECTING);
             ledBlink(200);
             break;
 
         case BLE_CONNECTED:
             if (recorderDesiredRecording()) {
+                ledColor(LED_RGB_RECORDING);
                 ledBlink(500);  // Recording: medium blink
             } else {
+                ledColorOrApp(LED_RGB_STANDBY);
                 ledOn();        // Standby: solid
             }
             break;
@@ -172,7 +232,7 @@ void setup() {
     delay(1000);  // Allow USB CDC to enumerate
 
     DBG("============================================");
-    DBG("  ESP32-C3 FPVShutter v2.4");
+    DBG("  FPVShutter " FIRMWARE_VERSION " (" BOARD_NAME ")");
     DBG("  Betaflight <-> DJI Osmo / GoPro bridge");
     DBG("============================================");
 
@@ -185,7 +245,9 @@ void setup() {
         settingsGet().recordOnArm, settingsGet().stopOnDisarm);
 
     // ── Status LED ──────────────────────────────────────────────────────
+#if !STATUS_LED_RGB
     pinMode(STATUS_LED_PIN, OUTPUT);
+#endif
     ledOff();
 
     // ── MSP / UART ──────────────────────────────────────────────────────

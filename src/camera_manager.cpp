@@ -354,6 +354,11 @@ NimBLEClient *camBleClient(NimBLEClientCallbacks *callbacks) {
             return nullptr;
         }
         client->setConnectTimeout(BLE_CONNECT_TIMEOUT_MS);   // ms in NimBLE 2.x
+#if NIMBLE_CPP_VERSION >= NIMBLE_CPP_VERSION_VAL(2, 5, 0)
+        // 2.5.0 added hidden connect retries. The backends already handle
+        // reconnecting, so keep the 2.4.0 behaviour the other boards use.
+        client->setConnectRetries(0);
+#endif
     }
     client->setClientCallbacks(callbacks, false);
     return client;

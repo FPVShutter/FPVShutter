@@ -72,7 +72,7 @@ void settingsLoad() {
             uint8_t el[OSD_ELEMS_PER_SLOT] = {0};
             _prefs.getBytes(key, el, sizeof(el));
             for (int e = 0; e < OSD_ELEMS_PER_SLOT; e++) {
-                _s.osd[i].elem[e] = el[e] < OSD_EL_COUNT ? el[e] : OSD_EL_NONE;
+                _s.osd[i].elem[e] = el[e] < OSD_EL_COUNT ? el[e] : (uint8_t)OSD_EL_NONE;
             }
             _s.osd[i].label[0] = '\0';
             _prefs.getString(lkey, _s.osd[i].label, sizeof(_s.osd[i].label));

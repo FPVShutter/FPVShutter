@@ -150,7 +150,7 @@ size_t apiBuildStatusJson(char *buf, size_t bufLen) {
     // Optional video-format telemetry ("" / -1 / 0 = not reported).
     long freeMb = tel.freeMb == CAM_FREE_MB_UNKNOWN ? -1L : (long)tel.freeMb;
 
-    uint32_t heap = ESP.getFreeHeap();
+    unsigned heap = ESP.getFreeHeap();
 
     size_t w = snprintf(buf, bufLen,
         "{\"heap\":%u,"

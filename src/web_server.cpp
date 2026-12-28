@@ -220,7 +220,7 @@ static void handleMspPost() {
     }
 
     // Hex-encode the payload.
-    static char hex[MSP_MAX_PAYLOAD_SIZE * 3 + 4];
+    static char hex[MSP_MAX_PAYLOAD_SIZE * 2 + 1];
     size_t o = 0;
     for (uint8_t i = 0; i < msg.payloadSize; i++) {
         o += snprintf(hex + o, sizeof(hex) - o, "%02X", msg.payload[i]);
