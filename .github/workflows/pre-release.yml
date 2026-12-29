@@ -1,0 +1,87 @@
+name: Create Pre-Release
+on:
+  push:
+    branches:
+      - 'V**'
+    paths:
+      - 'src/**'
+      - 'platformio.ini'
+      - '.github/workflows/pre-release.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # needed to create the release
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Cache PlatformIO downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Build all boards
+        run: pio run -e esp32c3 -e esp32s3 -e esp32c6
+
+      # Copies just the three app images out of the build folders, named per
+      # board. The version comes from FIRMWARE_VERSION in src/config.h, so
+      # that is the only place to change it for a new release.
+      - name: Collect firmware files
+        id: fw
+        run: |
+          VERSION=$(sed -nE 's/^#define FIRMWARE_VERSION +"v([^"]+)".*/\1/p' src/config.h)
+          if [ -z "$VERSION" ]; then
+            echo "::error::FIRMWARE_VERSION not found in src/config.h"
+            exit 1
+          fi
+          mkdir -p release
+          for chip in c3 s3 c6; do
+            cp ".pio/build/esp32$chip/firmware.bin" "release/ESP32-${chip^^}-SuperMini-V$VERSION.bin"
+          done
+          ls -l release
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # archive: false = each one downloads as a plain .bin, not a zip. It only
+      # takes one file per step.
+      - name: Upload ESP32-C3 firmware
+        uses: actions/upload-artifact@v7
+        with:
+          path: release/ESP32-C3-*.bin
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload ESP32-S3 firmware
+        uses: actions/upload-artifact@v7
+        with:
+          path: release/ESP32-S3-*.bin
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload ESP32-C6 firmware
+        uses: actions/upload-artifact@v7
+        with:
+          path: release/ESP32-C6-*.bin
+          archive: false
+          if-no-files-found: error
+
+      - name: Create draft pre-release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.fw.outputs.version }}-pre
+          name: FPVShutter v${{ steps.fw.outputs.version }} Prerelease
+          files: release/*.bin
+          fail_on_unmatched_files: true
+          prerelease: true
+          draft: true
